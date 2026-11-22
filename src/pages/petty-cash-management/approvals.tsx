@@ -734,6 +734,7 @@ export default function Approvals() {
                           <input
                             type="checkbox"
                             aria-label={`Select submission ${sub.submission_number}`}
+                            style={{ width: "1rem", height: "1rem", padding: 0, flexShrink: 0, marginTop: "0.2rem" }}
                             checked={selectedSubmissionIds.includes(sub.id)}
                             onClick={(event) => event.stopPropagation()}
                             onChange={(event) => setSelectedSubmissionIds((selected) =>
