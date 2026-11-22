@@ -137,7 +137,7 @@ export default function ContactCardShare() {
   const createContactFile = () => {
     if (!employee) return null;
     const fileName = `${employee.name.trim().replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "contact"}.vcf`;
-    return new File([createVCard(employee)], fileName, { type: "text/vcard;charset=utf-8" });
+    return new File([createVCard(employee)], fileName, { type: "text/vcard" });
   };
 
   const shareContact = async () => {
@@ -154,7 +154,8 @@ export default function ContactCardShare() {
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return;
         console.error("Error sharing employee contact card:", error);
-        toast.error("Could not open the share menu. You can download the contact card instead.");
+        downloadVCard(file);
+        toast.success("Native sharing isn't available here. The contact card was downloaded; open it to save or share.");
       }
       return;
     }
