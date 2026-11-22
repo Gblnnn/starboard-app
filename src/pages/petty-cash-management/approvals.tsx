@@ -119,6 +119,7 @@ export default function Approvals() {
   const loadPendingSubmissions = useCallback(async () => {
     setLoadingSub(true);
     try {
+      let submissions: PettyCashSubmission[] = [];
       if (isAdmin) {
         const { data, error } = await supabase
           .from("petty_cash_submission")
@@ -126,13 +127,30 @@ export default function Approvals() {
           .in("status", ["pending_verification", "pending_petty_cash_approval"])
           .order("submission_date", { ascending: true });
         if (error) throw error;
-        setPendingSubmissions(data || []);
+        submissions = data || [];
       } else if (empId) {
-        const { submissions } = await loadAssignedPendingApprovals(empId);
-        setPendingSubmissions(submissions);
-      } else {
-        setPendingSubmissions([]);
+        const assigned = await loadAssignedPendingApprovals(empId);
+        submissions = assigned.submissions;
       }
+      if (submissions.length > 0) {
+        const { data, error } = await supabase
+          .from("petty_cash_transaction")
+          .select("submission_id, exp_amount")
+          .in("submission_id", submissions.map((submission) => submission.id));
+        if (error) throw error;
+        const totals = new Map<number, number>();
+        for (const transaction of data || []) {
+          totals.set(
+            transaction.submission_id,
+            (totals.get(transaction.submission_id) || 0) + Number(transaction.exp_amount),
+          );
+        }
+        submissions = submissions.map((submission) => ({
+          ...submission,
+          total_claimed: totals.get(submission.id) || 0,
+        }));
+      }
+      setPendingSubmissions(submissions);
     } catch (err: any) {
       toast.error(err?.message || "Failed to load pending submissions");
     } finally {
@@ -712,7 +730,7 @@ export default function Approvals() {
                 {pendingSubmissions.map((sub) => {
                 const expanded = expandedSubId === sub.id;
                 const lines = subLines[sub.id] || [];
-                const totalClaimed = lines.reduce((s, l) => s + l.exp_amount, 0);
+                const totalClaimed = sub.total_claimed ?? lines.reduce((s, l) => s + l.exp_amount, 0);
 
                 return (
                   <div key={sub.id} style={{
@@ -747,7 +765,7 @@ export default function Approvals() {
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
                             <p style={{ fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{sub.submission_number}</p>
-                            {lines.length > 0 && <span style={{ flexShrink: 0, fontWeight: 700, fontSize: "0.9rem" }}>{formatOMR(totalClaimed)}</span>}
+                            <span style={{ flexShrink: 0, fontWeight: 700, fontSize: "0.9rem" }}>{formatOMR(totalClaimed)}</span>
                           </div>
                           <p style={{ fontSize: "0.72rem", color: "#64748b", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                             {sub.project_code} · {sub.emp_id} · {moment(sub.submission_date).format("DD MMM YYYY")}
