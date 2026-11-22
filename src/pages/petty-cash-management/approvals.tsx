@@ -729,7 +729,7 @@ export default function Approvals() {
                         setExpandedSubId(expanded ? null : sub.id);
                       }}
                     >
-                      <div style={{ display: "flex", alignItems: "flex-start", gap: "0.6rem" }}>
+                      <div style={{ display: "flex", alignItems: "flex-start", gap: "0.6rem", flex: 1, minWidth: 0 }}>
                         {canApproveSubPC(sub) && (
                           <input
                             type="checkbox"
@@ -743,16 +743,20 @@ export default function Approvals() {
                             )}
                           />
                         )}
-                        <div>
-                          <p style={{ fontWeight: 700 }}>{sub.submission_number}</p>
-                          <p style={{ fontSize: "0.72rem", color: "#64748b" }}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
+                            <p style={{ fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{sub.submission_number}</p>
+                            {lines.length > 0 && <span style={{ flexShrink: 0, fontWeight: 700, fontSize: "0.9rem" }}>{formatOMR(totalClaimed)}</span>}
+                          </div>
+                          <p style={{ fontSize: "0.72rem", color: "#64748b", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                             {sub.project_code} · {sub.emp_id} · {moment(sub.submission_date).format("DD MMM YYYY")}
                           </p>
-                          {PILL(statusColor[sub.status] || "#64748b", statusLabel[sub.status])}
+                          <div style={{ marginTop: "0.2rem" }}>
+                            {PILL(statusColor[sub.status] || "#64748b", statusLabel[sub.status])}
+                          </div>
                         </div>
                       </div>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                        {lines.length > 0 && <span style={{ fontWeight: 700, fontSize: "0.9rem" }}>{formatOMR(totalClaimed)}</span>}
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginLeft: "0.5rem" }}>
                         {expanded ? <ChevronUp width="1rem" /> : <ChevronDown width="1rem" />}
                       </div>
                     </div>
