@@ -800,6 +800,7 @@ export default function Approvals() {
                                   <div>
                                     <p style={{ fontSize: "0.8rem", fontWeight: 600 }}>{l.category_name}</p>
                                     <p style={{ fontSize: "0.7rem", color: "#64748b" }}>{moment(l.trans_date).format("DD MMM")} · {l.particulars}</p>
+                                    <p style={{ fontSize: "0.7rem", color: "#64748b" }}>Expense project: {l.exp_project_code || "—"}</p>
                                     {l.fuel_log_id && <span style={{ fontSize: "0.66rem", background: "#d9770615", color: "#d97706", padding: "0.1rem 0.4rem", borderRadius: "0.3rem", fontWeight: 600 }}>Fuel Bill</span>}
                                   </div>
                                   <div style={{ textAlign: "right" }}>
