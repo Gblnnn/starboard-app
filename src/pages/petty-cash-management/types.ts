@@ -110,6 +110,7 @@ export interface PettyCashTransaction {
   submission_id: number;
   trans_date: string;
   project_code: string;
+  exp_project_code: string | null;
   emp_id: string;
   expense_category_id: number;
   particulars: string;
