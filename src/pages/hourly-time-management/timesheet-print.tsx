@@ -50,6 +50,8 @@ const selectStyle: React.CSSProperties = {
   fontSize: '0.875rem',
 };
 
+const ALL_EMPLOYEES = '__all__';
+
 const formatHours = (hours: number | null): string =>
   hours === null ? '' : Number(hours).toFixed(2).replace(/\.?0+$/, '');
 
@@ -67,7 +69,7 @@ export default function TimesheetPrint() {
   const [month, setMonth] = useState(format(new Date(), 'yyyy-MM'));
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
   const [selectedEmployee, setSelectedEmployee] = useState('');
-  const [report, setReport] = useState<TimesheetReport | null>(null);
+  const [reports, setReports] = useState<TimesheetReport[]>([]);
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [loadingEmployees, setLoadingEmployees] = useState(false);
   const [loadingReport, setLoadingReport] = useState(false);
@@ -116,7 +118,7 @@ export default function TimesheetPrint() {
     if (!selectedProject || !month) {
       setEmployees([]);
       setSelectedEmployee('');
-      setReport(null);
+      setReports([]);
       return;
     }
 
@@ -124,7 +126,7 @@ export default function TimesheetPrint() {
     const loadEmployees = async () => {
       setLoadingEmployees(true);
       setEmployees([]);
-      setReport(null);
+      setReports([]);
       try {
         const monthStart = format(startOfMonth(parseISO(`${month}-01`)), 'yyyy-MM-dd');
         const monthEnd = format(endOfMonth(parseISO(`${month}-01`)), 'yyyy-MM-dd');
@@ -186,20 +188,23 @@ export default function TimesheetPrint() {
 
   const loadReport = async () => {
     const project = projects.find((item) => item.project_code === selectedProject);
-    const employee = employees.find((item) => item.emp_id === selectedEmployee);
-    if (!project || !employee || !month) {
+    const selectedEmployees = selectedEmployee === ALL_EMPLOYEES
+      ? employees
+      : employees.filter((item) => item.emp_id === selectedEmployee);
+    if (!project || selectedEmployees.length === 0 || !month) {
       toast.error('Select a project, month, and employee');
       return;
     }
 
     setLoadingReport(true);
-    setReport(null);
+    setReports([]);
     try {
       const monthStart = format(startOfMonth(parseISO(`${month}-01`)), 'yyyy-MM-dd');
       const monthEnd = format(endOfMonth(parseISO(`${month}-01`)), 'yyyy-MM-dd');
       const dates = generateDateRange(monthStart, monthEnd);
+      const employeeIds = selectedEmployees.map((employee) => employee.emp_id);
       const [attendance, holidayResult, companyResult] = await Promise.all([
-        fetchAttendanceRecords(selectedProject, [selectedEmployee], monthStart, monthEnd),
+        fetchAttendanceRecords(selectedProject, employeeIds, monthStart, monthEnd),
         supabase
           .from('hourly_tm_holidays')
           .select('*')
@@ -213,47 +218,55 @@ export default function TimesheetPrint() {
 
       const holidays = (holidayResult.data ?? []) as HTMHoliday[];
       const attendanceRows = attendance as HTMAttendance[];
-      const [line] = buildPayrollLines({
+      const lines = buildPayrollLines({
         projectConfig: project,
-        employeeConfigs: [employee.config],
+        employeeConfigs: selectedEmployees.map((employee) => employee.config),
         attendanceRecords: attendanceRows,
         holidays,
         dates,
-        employeeNames: { [employee.emp_id]: employee.name },
-      });
-      if (!line) throw new Error('Unable to calculate payroll for the selected employee');
-
-      const attendanceByDate = new Map(
-        attendanceRows.map((record) => [record.attendance_date, record]),
-      );
-      const attendanceMap = Object.fromEntries(
-        dates.map((date) => [date, line.daily_hours[date]]),
-      );
-      const calculation = calculatePayroll({
-        empConfig: employee.config,
-        projectConfig: project,
-        attendanceMap,
-        holidaySet: new Set(holidays.map((holiday) => holiday.holiday_date)),
-        dates,
-      });
-
-      const companyCode = employee.emp_id.slice(0, 2).toUpperCase();
-      const matchedCompany = companyResult.data?.find(
-        (company) => String(company.alfa_code).trim().toUpperCase() === companyCode,
-      );
-      const remarks = Object.fromEntries(
-        dates.map((date) => [date, attendanceByDate.get(date)?.remarks ?? null]),
-      );
-
-      setReport({
-        line,
-        dates,
-        dailyOtHours: Object.fromEntries(
-          Object.entries(calculation.date_breakdown).map(([date, detail]) => [date, detail.ot_hours]),
+        employeeNames: Object.fromEntries(
+          selectedEmployees.map((employee) => [employee.emp_id, employee.name]),
         ),
-        remarks,
-        companyName: matchedCompany?.company_name ?? null,
       });
+      if (lines.length !== selectedEmployees.length) {
+        throw new Error('Unable to calculate payroll for the selected employees');
+      }
+
+      const holidaySet = new Set(holidays.map((holiday) => holiday.holiday_date));
+      const generatedReports = selectedEmployees.map((employee) => {
+        const line = lines.find((result) => result.emp_id === employee.emp_id);
+        if (!line) throw new Error(`Unable to calculate payroll for employee ${employee.emp_id}`);
+
+        const employeeAttendance = attendanceRows.filter((record) => record.emp_id === employee.emp_id);
+        const attendanceByDate = new Map(
+          employeeAttendance.map((record) => [record.attendance_date, record]),
+        );
+        const calculation = calculatePayroll({
+          empConfig: employee.config,
+          projectConfig: project,
+          attendanceMap: Object.fromEntries(dates.map((date) => [date, line.daily_hours[date]])),
+          holidaySet,
+          dates,
+        });
+        const companyCode = employee.emp_id.slice(0, 2).toUpperCase();
+        const matchedCompany = companyResult.data?.find(
+          (company) => String(company.alfa_code).trim().toUpperCase() === companyCode,
+        );
+
+        return {
+          line,
+          dates,
+          dailyOtHours: Object.fromEntries(
+            Object.entries(calculation.date_breakdown).map(([date, detail]) => [date, detail.ot_hours]),
+          ),
+          remarks: Object.fromEntries(
+            dates.map((date) => [date, attendanceByDate.get(date)?.remarks ?? null]),
+          ),
+          companyName: matchedCompany?.company_name ?? null,
+        };
+      });
+
+      setReports(generatedReports);
     } catch (error: unknown) {
       toast.error(error instanceof Error ? error.message : 'Failed to load timesheet report');
     } finally {
@@ -272,8 +285,9 @@ export default function TimesheetPrint() {
   }
 
   const selectedProjectConfig = projects.find((project) => project.project_code === selectedProject);
-  const selectedEmployeeConfig = employees.find((employee) => employee.emp_id === selectedEmployee);
-  const isHourlyPay = report?.line.pay_category === 'hourly_pay';
+  const hasSelectedEmployees = selectedEmployee === ALL_EMPLOYEES
+    ? employees.length > 0
+    : employees.some((employee) => employee.emp_id === selectedEmployee);
 
   return (
     <motion.div className="individual-timesheet-root" initial={{ opacity: 0 }} animate={{ opacity: 1 }} style={{ minHeight: '100svh', paddingBottom: '2rem' }}>
@@ -284,13 +298,14 @@ export default function TimesheetPrint() {
           body * { visibility: hidden !important; }
           .individual-timesheet-root, .individual-timesheet-root * { visibility: visible !important; }
           .individual-timesheet-root {
-            position: fixed !important; inset: 0 !important; width: 100% !important;
+            position: static !important; width: 100% !important;
             min-height: 0 !important; padding: 0 !important; margin: 0 !important;
             background: #fff !important; color: #000 !important; overflow: visible !important;
           }
           .timesheet-no-print { display: none !important; }
           .timesheet-print-content { max-width: none !important; padding: 0 !important; margin: 0 !important; }
-          .timesheet-paper { border: 0 !important; border-radius: 0 !important; padding: 0 !important; box-shadow: none !important; }
+          .timesheet-paper { border: 0 !important; border-radius: 0 !important; padding: 0 !important; box-shadow: none !important; break-inside: avoid; page-break-inside: avoid; }
+          .timesheet-paper + .timesheet-paper { break-before: page; page-break-before: always; }
           .timesheet-table { width: 100% !important; font-size: 8pt !important; }
           .timesheet-table th, .timesheet-table td { padding: 2px 3px !important; }
           .timesheet-table tr { break-inside: avoid; page-break-inside: avoid; }
@@ -303,7 +318,7 @@ export default function TimesheetPrint() {
           blurBG
           title="Timesheet Print"
           icon={<Printer width="1.1rem" />}
-          extra={report ? (
+          extra={reports.length > 0 ? (
             <Button size="sm" variant="outline" onClick={() => window.print()} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
               <Printer size={14} /> Print
             </Button>
@@ -321,7 +336,7 @@ export default function TimesheetPrint() {
                 onChange={(event) => {
                   setSelectedProject(event.target.value);
                   setSelectedEmployee('');
-                  setReport(null);
+                  setReports([]);
                 }}
                 disabled={loadingProjects}
                 style={{ ...selectStyle, display: 'block', marginTop: '0.35rem' }}
@@ -342,7 +357,7 @@ export default function TimesheetPrint() {
                 value={month}
                 onChange={(event) => {
                   setMonth(event.target.value);
-                  setReport(null);
+                  setReports([]);
                 }}
                 style={{ ...selectStyle, display: 'block', marginTop: '0.35rem' }}
               />
@@ -354,12 +369,13 @@ export default function TimesheetPrint() {
                 value={selectedEmployee}
                 onChange={(event) => {
                   setSelectedEmployee(event.target.value);
-                  setReport(null);
+                  setReports([]);
                 }}
                 disabled={loadingEmployees || employees.length === 0}
                 style={{ ...selectStyle, display: 'block', marginTop: '0.35rem' }}
               >
                 <option value="">{loadingEmployees ? 'Loading employees...' : 'Select employee'}</option>
+                <option value={ALL_EMPLOYEES}>All employees</option>
                 {employees.map((employee) => (
                   <option key={employee.emp_id} value={employee.emp_id}>
                     {employee.name} [{employee.emp_id}]
@@ -370,7 +386,7 @@ export default function TimesheetPrint() {
 
             <Button
               onClick={() => void loadReport()}
-              disabled={loadingReport || loadingEmployees || !selectedProjectConfig || !selectedEmployeeConfig}
+              disabled={loadingReport || loadingEmployees || !selectedProjectConfig || !hasSelectedEmployees}
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}
             >
               {loadingReport ? <Loader2 className="animate-spin" size={16} /> : null}
@@ -383,12 +399,15 @@ export default function TimesheetPrint() {
           <div className="timesheet-no-print" style={{ display: 'flex', justifyContent: 'center', padding: '3rem' }}>
             <Loader2 className="animate-spin" size={28} />
           </div>
-        ) : !report ? (
+        ) : reports.length === 0 ? (
           <div className="timesheet-no-print" style={{ ...CARD, textAlign: 'center', color: '#64748b' }}>
             Select a project, month, and employee, then choose View Report.
           </div>
         ) : (
-          <section className="timesheet-paper" style={{ background: '#fff', color: '#111827', padding: '1rem', border: '1px solid #e2e8f0', borderRadius: '0.5rem' }}>
+          reports.map((report) => {
+          const isHourlyPay = report.line.pay_category === 'hourly_pay';
+          return (
+          <section className="timesheet-paper" key={report.line.emp_id} style={{ background: '#fff', color: '#111827', padding: '1rem', border: '1px solid #e2e8f0', borderRadius: '0.5rem' }}>
             <header style={{ marginBottom: '1rem' }}>
               <h1 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>
                 Timesheet for the Month of {format(parseISO(`${month}-01`), 'MMMM yyyy')}
@@ -477,6 +496,8 @@ export default function TimesheetPrint() {
               <span style={{ flex: 1, textAlign: 'right' }}>{report.line.employee_name} [{report.line.emp_id}]</span>
             </footer>
           </section>
+          );
+          })
         )}
       </div>
     </motion.div>
