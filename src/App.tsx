@@ -77,6 +77,7 @@ const HourlyTMEmployeeConfig = lazy(() => import("./pages/hourly-time-management
 const HourlyTMAttendance = lazy(() => import("./pages/hourly-time-management/attendance-entry"));
 const HourlyTMExcelUpload = lazy(() => import("./pages/hourly-time-management/excel-upload"));
 const HourlyTMPayroll = lazy(() => import("./pages/hourly-time-management/payroll"));
+const HourlyTMTimesheetPrint = lazy(() => import("./pages/hourly-time-management/timesheet-print"));
 const HourlyTMFinalize = lazy(() => import("./pages/hourly-time-management/finalize"));
 const HourlyTMHolidays = lazy(() => import("./pages/hourly-time-management/holidays"));
 
@@ -221,6 +222,7 @@ export default function App() {
             <Route path="/hourly-tm/attendance" element={<HourlyTMAttendance />} />
             <Route path="/hourly-tm/excel-upload" element={<HourlyTMExcelUpload />} />
             <Route path="/hourly-tm/payroll" element={<HourlyTMPayroll />} />
+            <Route path="/hourly-tm/timesheet-print" element={<HourlyTMTimesheetPrint />} />
             <Route path="/hourly-tm/finalize" element={<HourlyTMFinalize />} />
             <Route path="/hourly-tm/holidays" element={<HourlyTMHolidays />} />
             <Route path="/shift-management" element={<ShiftManagement />} />
