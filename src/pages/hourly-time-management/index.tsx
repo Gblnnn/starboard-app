@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Clock,
   FileSpreadsheet,
+  FileText,
   Loader2,
   RefreshCw,
   Settings,
@@ -88,6 +89,7 @@ export default function HourlyTMIndex() {
     { label: 'Attendance Entry',   icon: <Clock width="1.2rem" />,          path: '/hourly-tm/attendance',       color: '#0891b2', show: perms.canEnterAttendance },
     { label: 'Excel Upload',       icon: <Upload width="1.2rem" />,         path: '/hourly-tm/excel-upload',     color: '#059669', show: perms.canImportExcel },
     { label: 'Payroll Timesheet',  icon: <BarChart3 width="1.2rem" />,      path: '/hourly-tm/payroll',          color: '#d97706', show: perms.canViewPayroll },
+    { label: 'Timesheet Print',    icon: <FileText width="1.2rem" />,       path: '/hourly-tm/timesheet-print',  color: '#0e7490', show: perms.canViewPayroll },
     { label: 'Finalize Payroll',   icon: <CheckCircle2 width="1.2rem" />,   path: '/hourly-tm/finalize',         color: '#16a34a', show: perms.canFinalizePayroll },
     { label: 'Holidays',           icon: <Calendar width="1.2rem" />,       path: '/hourly-tm/holidays',         color: '#dc2626', show: perms.canManageHolidays },
   ].filter((item) => item.show !== false);
