@@ -451,20 +451,30 @@ export default function TimesheetPrint() {
               </tfoot>
             </table>
 
-            <div style={{ marginTop: '0.35rem', fontSize: '0.8rem', lineHeight: 1.45 }}>
-              <div>Total Hours <span style={{ display: 'inline-block', minWidth: 96, textAlign: 'right' }}>{formatAmount(report.line.total_hours_worked)}</span></div>
-              <div>OT Hours <span style={{ display: 'inline-block', minWidth: 96, textAlign: 'right' }}>{formatAmount(report.line.total_ot_hours)}</span></div>
-              <div>Pay Category <span style={{ display: 'inline-block', minWidth: 96, textAlign: 'right' }}>{PAY_CATEGORY_LABELS[report.line.pay_category]}</span></div>
-              <div>OT Multiplier <span style={{ display: 'inline-block', minWidth: 96, textAlign: 'right' }}>{report.line.ot_multiplier ? `${report.line.ot_multiplier}x` : 'N/A'}</span></div>
-              <div>Normal Pay (OMR) <span style={{ display: 'inline-block', minWidth: 96, textAlign: 'right' }}>{formatAmount(report.line.normal_pay)}</span></div>
-              <div>OT Pay (OMR) <span style={{ display: 'inline-block', minWidth: 96, textAlign: 'right' }}>{formatAmount(report.line.ot_pay)}</span></div>
-              <div>Allowance (OMR) <span style={{ display: 'inline-block', minWidth: 96, textAlign: 'right' }}>{formatAmount(report.line.allowance_pay)}</span></div>
-              <div style={{ fontWeight: 700 }}>Gross Pay (OMR) <span style={{ display: 'inline-block', minWidth: 96, textAlign: 'right' }}>{formatAmount(report.line.gross_pay)}</span></div>
-            </div>
+            <table style={{ marginTop: '0.35rem', borderCollapse: 'collapse', fontSize: '0.8rem', lineHeight: 1.45 }}>
+              <tbody>
+                {[
+                  ['Total Hours', formatAmount(report.line.total_hours_worked)],
+                  ['OT Hours', formatAmount(report.line.total_ot_hours)],
+                  ['Pay Category', PAY_CATEGORY_LABELS[report.line.pay_category]],
+                  ['OT Multiplier', report.line.ot_multiplier ? `${report.line.ot_multiplier}x` : 'N/A'],
+                  ['Normal Pay (OMR)', formatAmount(report.line.normal_pay)],
+                  ['OT Pay (OMR)', formatAmount(report.line.ot_pay)],
+                  ['Allowance (OMR)', formatAmount(report.line.allowance_pay)],
+                  ['Gross Pay (OMR)', formatAmount(report.line.gross_pay)],
+                ].map(([label, value], index) => (
+                  <tr key={label} style={{ fontWeight: index === 7 ? 700 : 400 }}>
+                    <td style={{ padding: '0 1.5rem 0 0', whiteSpace: 'nowrap' }}>{label}</td>
+                    <td style={{ minWidth: 100, padding: 0, textAlign: 'right', whiteSpace: 'nowrap' }}>{value}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
 
-            <footer style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', marginTop: '2.5rem', fontSize: '0.75rem' }}>
-              <span>Printed by {userData?.emp_id || userData?.email || 'Unknown'} &nbsp; {format(new Date(), 'dd/MM/yyyy HH:mm')}</span>
-              <span>Verified by ____________________</span>
+            <footer style={{ display: 'flex', alignItems: 'center', marginTop: '2.5rem', fontSize: '0.75rem' }}>
+              <span style={{ flex: 1, textAlign: 'left' }}>Printed by {userData?.emp_id || userData?.email || 'Unknown'} &nbsp; {format(new Date(), 'dd/MM/yyyy HH:mm')}</span>
+              <span style={{ flex: 1, textAlign: 'center' }}>Verified by</span>
+              <span style={{ flex: 1, textAlign: 'right' }}>{report.line.employee_name} [{report.line.emp_id}]</span>
             </footer>
           </section>
         )}
