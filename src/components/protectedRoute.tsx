@@ -50,6 +50,7 @@ const MODULE_ROUTE_PERMISSIONS: Record<string, string[]> = {
     "/hourly-tm/attendance",
     "/hourly-tm/excel-upload",
     "/hourly-tm/payroll",
+    "/hourly-tm/timesheet-print",
     "/hourly-tm/finalize",
     "/hourly-tm/holidays"
   ]
