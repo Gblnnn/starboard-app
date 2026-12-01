@@ -176,7 +176,7 @@ export default function SubmitBills() {
     setLoadingReport(true);
     setReportLoaded(false);
     try {
-      const reportSelect = "id,submission_number,submission_date,status,project_code,emp_id,petty_cash_approver_id,petty_cash_transaction(exp_project_code,trans_date,particulars,exp_amount,approved_amount,fin_approved_amount,fuel_log_id),petty_cash_reimbursement_payment(payment_amount)";
+      const reportSelect = "id,submission_number,submission_date,status,project_code,emp_id,petty_cash_approver_id,petty_cash_reimbursement_payment(payment_amount)";
       const pendingQuery = supabase
         .from("petty_cash_submission")
         .select(reportSelect)
@@ -205,6 +205,25 @@ export default function SubmitBills() {
         ...(pendingResult.data || []),
       ].sort((a, b) => a.submission_date.localeCompare(b.submission_date));
 
+      const submissionIds = submissions.map((submission) => submission.id);
+      const [transactionsResult, fuelLogsResult] = submissionIds.length
+        ? await Promise.all([
+          supabase
+            .from("petty_cash_transaction")
+            .select("submission_id,exp_project_code,trans_date,particulars,exp_amount,approved_amount,fin_approved_amount,fuel_log_id")
+            .in("submission_id", submissionIds),
+          supabase
+            .from("fuel_log")
+            .select("id,petty_cash_submission_id,amount_spent")
+            .in("petty_cash_submission_id", submissionIds),
+        ])
+        : [
+          { data: [], error: null },
+          { data: [], error: null },
+        ];
+      if (transactionsResult.error) throw transactionsResult.error;
+      if (fuelLogsResult.error) throw fuelLogsResult.error;
+
       const employeeIds = [...new Set(submissions.flatMap((submission) => [
         submission.emp_id,
         ...(submission.petty_cash_approver_id ? [submission.petty_cash_approver_id] : []),
@@ -215,16 +234,20 @@ export default function SubmitBills() {
       if (employeesError) throw employeesError;
       const employeeNames = new Map((employees || []).map((employee) => [employee.emp_id, employee.name]));
       const rows: BillReportRow[] = submissions.map((submission) => {
-        const transactions = submission.petty_cash_transaction || [];
+        const transactions = (transactionsResult.data || []).filter(
+          (transaction) => transaction.submission_id === submission.id
+        );
         const fuelTransactions = transactions.filter((transaction) => transaction.fuel_log_id);
+        const submissionFuelLogs = (fuelLogsResult.data || []).filter(
+          (fuelLog) => fuelLog.petty_cash_submission_id === submission.id
+        );
         const approvedAmount = transactions.reduce(
           (total, transaction) => total + Number(transaction.fin_approved_amount ?? transaction.approved_amount ?? transaction.exp_amount),
           0
         );
-        const fuelSubmittedAmount = fuelTransactions.reduce(
-          (total, transaction) => total + Number(transaction.exp_amount),
-          0
-        );
+        const fuelSubmittedAmount = fuelTransactions.length > 0
+          ? fuelTransactions.reduce((total, transaction) => total + Number(transaction.exp_amount), 0)
+          : submissionFuelLogs.reduce((total, fuelLog) => total + Number(fuelLog.amount_spent), 0);
         const reimbursedAmount = submission.status === "approved"
           ? (submission.petty_cash_reimbursement_payment || []).reduce(
             (total, payment) => total + Number(payment.payment_amount || 0),
@@ -250,7 +273,7 @@ export default function SubmitBills() {
                 transaction.fin_approved_amount ?? transaction.approved_amount ?? transaction.exp_amount
               ),
             })),
-            ...(fuelTransactions.length > 0 ? [{
+            ...(fuelTransactions.length > 0 || submissionFuelLogs.length > 0 ? [{
               exp_project_code: null,
               trans_date: "",
               particulars: "Fuel Bills (submitted total)",
