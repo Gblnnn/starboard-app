@@ -13,6 +13,7 @@ import AccessDenied from "./AccessDenied";
 
 interface ProjectOption {
   project_code: string;
+  project_name?: string;
   emp_id: string;
   assignment_id: number;
   balance: number;
@@ -64,7 +65,7 @@ export default function NewRequest() {
   const { userData } = useAuth();
   const navigate = useNavigate();
   const empId = userData?.emp_id ? String(userData.emp_id) : null;
-  const { loading: accessLoading, canRequestCash } = usePettyCashAccess();
+  const { loading: accessLoading, isAdmin, canRequestCash } = usePettyCashAccess();
 
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [loadingProjects, setLoadingProjects] = useState(true);
@@ -82,15 +83,29 @@ export default function NewRequest() {
   const [printStatus, setPrintStatus] = useState<RequestPrintStatus | null>(null);
 
   useEffect(() => {
-    if (!empId) return;
+    if (!empId && !isAdmin) {
+      setLoadingProjects(false);
+      return;
+    }
     const load = async () => {
       setLoadingProjects(true);
       try {
-        const { data, error } = await supabase
-          .from("pettycash_user")
-          .select("id, project_code, emp_id, approver_id, verifier_id")
-          .eq("emp_id", empId)
-          .eq("active", true);
+        const { data: projectData, error: projectError } = isAdmin
+          ? await supabase
+            .from("projects")
+            .select("project_code, project_name")
+            .eq("Active_YN", "Yes")
+            .order("project_code")
+          : { data: [], error: null };
+        if (projectError) throw projectError;
+
+        const { data, error } = empId
+          ? await supabase
+            .from("pettycash_user")
+            .select("id, project_code, emp_id, approver_id, verifier_id")
+            .eq("emp_id", empId)
+            .eq("active", true)
+          : { data: [], error: null };
         if (error) throw error;
 
         // Get balances
@@ -112,8 +127,19 @@ export default function NewRequest() {
             };
           })
         );
-        setProjects(withBalance);
-        if (withBalance.length === 1) setSelectedProject(withBalance[0].project_code);
+        setProjects(isAdmin
+          ? (projectData || []).map((project) => ({
+            ...project,
+            ...(withBalance.find((assignment) => assignment.project_code === project.project_code) || {
+              emp_id: empId || "",
+              assignment_id: 0,
+              balance: 0,
+              approver_id: null,
+              verifier_id: null,
+            }),
+          }))
+          : withBalance);
+        if (!isAdmin && withBalance.length === 1) setSelectedProject(withBalance[0].project_code);
       } catch (err: any) {
         toast.error(err?.message || "Failed to load projects");
       } finally {
@@ -121,7 +147,7 @@ export default function NewRequest() {
       }
     };
     load();
-  }, [empId]);
+  }, [empId, isAdmin]);
 
   const selectedProjectData = projects.find((p) => p.project_code === selectedProject);
   const statusesForPrint = printStatus === "pending"
@@ -146,7 +172,7 @@ export default function NewRequest() {
     ])).values()];
 
   const loadCashRequests = async () => {
-    if (!empId) {
+    if (!empId && !isAdmin) {
       toast.error("Employee ID not found");
       return;
     }
@@ -162,11 +188,12 @@ export default function NewRequest() {
     setLoadingReport(true);
     setReportLoaded(false);
     try {
-      const { data, error } = await supabase
+      let requestQuery = supabase
         .from("petty_cash_request")
         .select("id,request_number,request_date,status,project_code,emp_id,approver_id,particulars,request_amount,approved_amount,petty_cash_request_payment(payment_amount)")
-        .eq("emp_id", empId)
-        .eq("project_code", selectedProject)
+        .eq("project_code", selectedProject);
+      if (!isAdmin) requestQuery = requestQuery.eq("emp_id", empId!);
+      const { data, error } = await requestQuery
         .in("status", ["pending_verification", "pending_approval", "approved", "partially_paid", "fully_paid"])
         .gte("request_date", reportFrom)
         .lte("request_date", reportTo)
@@ -236,6 +263,7 @@ export default function NewRequest() {
   const handleSubmit = async () => {
     if (!empId) { toast.error("Employee ID not found"); return; }
     if (!selectedProject) { toast.error("Select a project"); return; }
+    if (!selectedProjectData?.assignment_id) { toast.error("An active petty cash assignment is required to submit a request for this project"); return; }
     if (!particulars.trim()) { toast.error("Enter the purpose of this request"); return; }
     const amount = parseFloat(requestAmount);
     if (!amount || amount <= 0) { toast.error("Enter a valid request amount"); return; }
@@ -291,7 +319,7 @@ export default function NewRequest() {
               <Loader2 className="animate-spin" width="1rem" /> Loading projects...
             </div>
           ) : projects.length === 0 ? (
-            <p style={{ color: "#dc2626", fontSize: "0.85rem" }}>You have no active petty cash assignments.</p>
+            <p style={{ color: "#dc2626", fontSize: "0.85rem" }}>{isAdmin ? "No active projects are available." : "You have no active petty cash assignments."}</p>
           ) : (
             <select
               id="pc-req-project"
@@ -306,7 +334,7 @@ export default function NewRequest() {
               <option value="">— Select Project —</option>
               {projects.map((p) => (
                 <option key={p.project_code} value={p.project_code}>
-                  {p.project_code} (Balance: {formatOMR(p.balance)})
+                  {p.project_code}{p.project_name ? ` — ${p.project_name}` : ""}{p.assignment_id ? ` (Balance: ${formatOMR(p.balance)})` : ""}
                 </option>
               ))}
             </select>
@@ -397,7 +425,7 @@ export default function NewRequest() {
         {/* Cash request report */}
         <section style={{ marginTop: "1.5rem", padding: "1rem", border: "1px solid rgba(100,100,100,0.15)", borderRadius: "0.875rem" }}>
           <h3 style={{ fontWeight: 700, fontSize: "0.9rem", marginBottom: "0.25rem" }}>Cash Request Report</h3>
-          <p style={{ fontSize: "0.75rem", color: "#64748b", marginBottom: "0.875rem" }}>Your pending and approved requests for the selected project in the selected request-date range.</p>
+          <p style={{ fontSize: "0.75rem", color: "#64748b", marginBottom: "0.875rem" }}>{isAdmin ? "All pending and approved requests" : "Your pending and approved requests"} for the selected project in the selected request-date range.</p>
           <div className="pc-report-controls" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem", marginBottom: "0.75rem" }}>
             <label style={LABEL_STYLE}>From<input type="date" value={reportFrom} onChange={(e) => { setReportFrom(e.target.value); setReportLoaded(false); }} style={{ ...INPUT_STYLE, marginTop: "0.3rem" }} /></label>
             <label style={LABEL_STYLE}>To<input type="date" value={reportTo} onChange={(e) => { setReportTo(e.target.value); setReportLoaded(false); }} style={{ ...INPUT_STYLE, marginTop: "0.3rem" }} /></label>
