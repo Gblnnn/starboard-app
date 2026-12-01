@@ -187,7 +187,16 @@ export default function SubmitBills() {
         .order("submission_date", { ascending: true });
       if (!isAdmin) pendingQuery.eq("emp_id", empId!);
 
-      const [approvedResult, pendingResult] = await Promise.all([
+      const fuelInPeriodQuery = supabase
+        .from("fuel_log")
+        .select("petty_cash_submission_id")
+        .eq("project", selectedProject)
+        .gte("date", reportFrom)
+        .lte("date", reportTo)
+        .not("petty_cash_submission_id", "is", null);
+      if (!isAdmin) fuelInPeriodQuery.eq("employee_code", empId!);
+
+      const [approvedResult, pendingResult, fuelInPeriodResult] = await Promise.all([
         supabase
           .from("petty_cash_submission")
           .select(reportSelect)
@@ -197,20 +206,43 @@ export default function SubmitBills() {
           .lte("submission_date", reportTo)
           .order("submission_date", { ascending: true }),
         pendingQuery,
+        fuelInPeriodQuery,
       ]);
       if (approvedResult.error) throw approvedResult.error;
       if (pendingResult.error) throw pendingResult.error;
-      const submissions = [
+      if (fuelInPeriodResult.error) throw fuelInPeriodResult.error;
+
+      const fuelSubmissionIds = [...new Set((fuelInPeriodResult.data || [])
+        .map((fuelLog) => fuelLog.petty_cash_submission_id)
+        .filter((submissionId): submissionId is number => submissionId !== null))];
+      const fuelSubmissionsResult = fuelSubmissionIds.length
+        ? await (async () => {
+          let query = supabase
+            .from("petty_cash_submission")
+            .select(reportSelect)
+            .eq("project_code", selectedProject)
+            .in("id", fuelSubmissionIds)
+            .in("status", [...PENDING_BILL_STATUSES, ...APPROVED_BILL_STATUSES]);
+          if (!isAdmin) query = query.eq("emp_id", empId!);
+          return query;
+        })()
+        : { data: [], error: null };
+      if (fuelSubmissionsResult.error) throw fuelSubmissionsResult.error;
+
+      const submissionRows = [
         ...(approvedResult.data || []),
         ...(pendingResult.data || []),
-      ].sort((a, b) => a.submission_date.localeCompare(b.submission_date));
+        ...(fuelSubmissionsResult.data || []),
+      ];
+      const submissions = [...new Map(submissionRows.map((submission) => [submission.id, submission])).values()]
+        .sort((a, b) => a.submission_date.localeCompare(b.submission_date));
 
       const submissionIds = submissions.map((submission) => submission.id);
       const [transactionsResult, fuelLogsResult] = submissionIds.length
         ? await Promise.all([
           supabase
             .from("petty_cash_transaction")
-            .select("submission_id,exp_project_code,trans_date,particulars,exp_amount,approved_amount,fin_approved_amount,fuel_log_id")
+            .select("submission_id,exp_project_code,trans_date,particulars,exp_amount,approved_amount,fin_approved_amount,fuel_log_id,petty_cash_expense_category(category_name)")
             .in("submission_id", submissionIds),
           supabase
             .from("fuel_log")
@@ -237,7 +269,10 @@ export default function SubmitBills() {
         const transactions = (transactionsResult.data || []).filter(
           (transaction) => transaction.submission_id === submission.id
         );
-        const fuelTransactions = transactions.filter((transaction) => transaction.fuel_log_id);
+        const isFuelTransaction = (transaction: (typeof transactions)[number]) =>
+          Boolean(transaction.fuel_log_id)
+          || transaction.petty_cash_expense_category?.[0]?.category_name?.trim().toLowerCase() === "fuel";
+        const fuelTransactions = transactions.filter(isFuelTransaction);
         const submissionFuelLogs = (fuelLogsResult.data || []).filter(
           (fuelLog) => fuelLog.petty_cash_submission_id === submission.id
         );
@@ -265,7 +300,7 @@ export default function SubmitBills() {
           petty_cash_approver_id: submission.petty_cash_approver_id,
           approver_name: submission.petty_cash_approver_id ? employeeNames.get(submission.petty_cash_approver_id) || "" : "",
           bills: [
-            ...transactions.filter((transaction) => !transaction.fuel_log_id).map((transaction) => ({
+            ...transactions.filter((transaction) => !isFuelTransaction(transaction)).map((transaction) => ({
               exp_project_code: transaction.exp_project_code,
               trans_date: transaction.trans_date,
               particulars: transaction.particulars,
