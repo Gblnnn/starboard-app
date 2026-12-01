@@ -95,13 +95,14 @@ export default function SubmitBills() {
   const { userData } = useAuth();
   const navigate = useNavigate();
   const empId = userData?.emp_id ? String(userData.emp_id) : null;
-  const { loading: accessLoading, canSubmitBills } = usePettyCashAccess();
+  const { loading: accessLoading, isAdmin, canSubmitBills } = usePettyCashAccess();
 
   // Assignment / project state
   const [assignments, setAssignments] = useState<ProjectAssignment[]>([]);
   const [selectedProject, setSelectedProject] = useState("");
   const [loadingAssignments, setLoadingAssignments] = useState(true);
   const [projects, setProjects] = useState<{ project_code: string; project_name: string }[]>([]);
+  const [loadingProjects, setLoadingProjects] = useState(true);
 
   // Categories
   const [categories, setCategories] = useState<PettyCashExpenseCategory[]>([]);
@@ -131,6 +132,16 @@ export default function SubmitBills() {
   const [printStatus, setPrintStatus] = useState<BillReportPrintStatus | null>(null);
 
   const selectedAssignment = assignments.find((a) => a.project_code === selectedProject);
+  const projectOptions = isAdmin
+    ? projects.map((project) => ({
+      ...project,
+      assignment: assignments.find((assignment) => assignment.project_code === project.project_code),
+    }))
+    : assignments.map((assignment) => ({
+      project_code: assignment.project_code,
+      project_name: "",
+      assignment,
+    }));
   const statusesForPrint = printStatus === "pending"
     ? PENDING_BILL_STATUSES
     : APPROVED_BILL_STATUSES;
@@ -149,7 +160,7 @@ export default function SubmitBills() {
   const projectNameByCode = new Map(projects.map((project) => [project.project_code, project.project_name]));
 
   const loadBillSubmissions = async () => {
-    if (!empId) {
+    if (!empId && !isAdmin) {
       toast.error("Employee ID not found");
       return;
     }
@@ -166,6 +177,16 @@ export default function SubmitBills() {
     setReportLoaded(false);
     try {
       const reportSelect = "id,submission_number,submission_date,status,project_code,emp_id,petty_cash_approver_id,petty_cash_transaction(exp_project_code,trans_date,particulars,exp_amount,approved_amount,fin_approved_amount),petty_cash_reimbursement_payment(payment_amount)";
+      const pendingQuery = supabase
+        .from("petty_cash_submission")
+        .select(reportSelect)
+        .eq("project_code", selectedProject)
+        .in("status", ["pending_verification", "pending_petty_cash_approval"])
+        .gte("submission_date", reportFrom)
+        .lte("submission_date", reportTo)
+        .order("submission_date", { ascending: true });
+      if (!isAdmin) pendingQuery.eq("emp_id", empId!);
+
       const [approvedResult, pendingResult] = await Promise.all([
         supabase
           .from("petty_cash_submission")
@@ -175,15 +196,7 @@ export default function SubmitBills() {
           .gte("submission_date", reportFrom)
           .lte("submission_date", reportTo)
           .order("submission_date", { ascending: true }),
-        supabase
-          .from("petty_cash_submission")
-          .select(reportSelect)
-          .eq("project_code", selectedProject)
-          .eq("emp_id", empId)
-          .in("status", ["pending_verification", "pending_petty_cash_approval"])
-          .gte("submission_date", reportFrom)
-          .lte("submission_date", reportTo)
-          .order("submission_date", { ascending: true }),
+        pendingQuery,
       ]);
       if (approvedResult.error) throw approvedResult.error;
       if (pendingResult.error) throw pendingResult.error;
@@ -267,16 +280,19 @@ export default function SubmitBills() {
 
   useEffect(() => {
     const loadProjects = async () => {
-      const { data, error } = await supabase
-        .from("projects")
-        .select("project_code, project_name")
-        .eq("Active_YN", "Yes")
-        .order("project_code");
-      if (error) {
-        toast.error(error.message || "Failed to load projects");
-        return;
+      try {
+        const { data, error } = await supabase
+          .from("projects")
+          .select("project_code, project_name")
+          .eq("Active_YN", "Yes")
+          .order("project_code");
+        if (error) throw error;
+        setProjects(data || []);
+      } catch (err: unknown) {
+        toast.error(err instanceof Error ? err.message : "Failed to load projects");
+      } finally {
+        setLoadingProjects(false);
       }
-      setProjects(data || []);
     };
     void loadProjects();
   }, []);
@@ -287,15 +303,20 @@ export default function SubmitBills() {
 
   // Load assignments
   useEffect(() => {
-    if (!empId) return;
+    if (!empId && !isAdmin) {
+      setLoadingAssignments(false);
+      return;
+    }
     const load = async () => {
       setLoadingAssignments(true);
       try {
-        const { data, error } = await supabase
-          .from("pettycash_user")
-          .select("id, project_code, emp_id, approver_id, verifier_id")
-          .eq("emp_id", empId)
-          .eq("active", true);
+        const { data, error } = empId
+          ? await supabase
+            .from("pettycash_user")
+            .select("id, project_code, emp_id, approver_id, verifier_id")
+            .eq("emp_id", empId)
+            .eq("active", true)
+          : { data: [], error: null };
         if (error) throw error;
 
         const withBalance = await Promise.all(
@@ -317,7 +338,7 @@ export default function SubmitBills() {
           })
         );
         setAssignments(withBalance);
-        if (withBalance.length === 1) setSelectedProject(withBalance[0].project_code);
+        if (!isAdmin && withBalance.length === 1) setSelectedProject(withBalance[0].project_code);
       } catch (err: any) {
         toast.error(err?.message || "Failed to load assignments");
       } finally {
@@ -325,7 +346,7 @@ export default function SubmitBills() {
       }
     };
     load();
-  }, [empId]);
+  }, [empId, isAdmin]);
 
   // Load categories
   useEffect(() => {
@@ -371,6 +392,7 @@ export default function SubmitBills() {
 
   const addBillLine = () => {
     if (!selectedProject) { toast.error("Select a petty cash project first"); return; }
+    if (!selectedAssignment) { toast.error("An active petty cash assignment is required to submit bills for this project"); return; }
     if (!newCategoryId) { toast.error("Select an expense category"); return; }
     if (!newParticulars.trim()) { toast.error("Enter a description"); return; }
     const amount = parseFloat(newAmount);
@@ -445,6 +467,7 @@ export default function SubmitBills() {
   const handleSubmit = async () => {
     if (!empId) { toast.error("Employee ID not found"); return; }
     if (!selectedProject) { toast.error("Select a project"); return; }
+    if (!selectedAssignment) { toast.error("An active petty cash assignment is required to submit bills for this project"); return; }
     if (bills.length === 0) { toast.error("Add at least one expense bill"); return; }
     const verifierId = normalizeVerifierId(selectedAssignment?.verifier_id);
 
@@ -519,16 +542,20 @@ export default function SubmitBills() {
         {/* Project */}
         <div style={{ marginBottom: "1rem" }}>
           <label style={LABEL_STYLE}>Project *</label>
-          {loadingAssignments ? (
+          {loadingAssignments || (isAdmin && loadingProjects) ? (
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", color: "#64748b", fontSize: "0.85rem" }}>
               <Loader2 className="animate-spin" width="0.9rem" /> Loading...
             </div>
+          ) : projectOptions.length === 0 ? (
+            <p style={{ color: "#dc2626", fontSize: "0.85rem" }}>{isAdmin ? "No active projects are available." : "You have no active petty cash assignments."}</p>
           ) : (
             <select id="pc-sub-project" value={selectedProject} onChange={(e) => { setSelectedProject(e.target.value); setBills([]); setSelectedFuelIds(new Set()); setReportLoaded(false); setBillReportRows([]); }} style={SELECT_STYLE}>
               <option value="" style={{ backgroundColor: "#fff", color: "#111" }}>— Select Project —</option>
-              {assignments.map((a) => (
-                <option key={a.project_code} value={a.project_code} style={{ backgroundColor: "#fff", color: "#111" }}>
-                  {a.project_code} · Balance: {formatOMR(a.available_balance)}
+              {projectOptions.map((project) => (
+                <option key={project.project_code} value={project.project_code} style={{ backgroundColor: "#fff", color: "#111" }}>
+                  {project.project_code}{project.assignment
+                    ? ` · Balance: ${formatOMR(project.assignment.available_balance)}`
+                    : project.project_name ? ` — ${project.project_name}` : ""}
                 </option>
               ))}
             </select>
@@ -768,7 +795,7 @@ export default function SubmitBills() {
         {/* Bill submission report */}
         <section style={{ marginTop: "1.5rem", padding: "1rem", border: "1px solid rgba(100,100,100,0.15)", borderRadius: "0.875rem" }}>
           <h3 style={{ fontWeight: 700, fontSize: "0.9rem", marginBottom: "0.25rem" }}>Bill Submission Report</h3>
-          <p style={{ fontSize: "0.75rem", color: "#64748b", marginBottom: "0.875rem" }}>Approved submissions for the selected project and your pending submissions for that project in the selected date range are included.</p>
+          <p style={{ fontSize: "0.75rem", color: "#64748b", marginBottom: "0.875rem" }}>{isAdmin ? "All pending and approved submissions" : "Approved submissions and your pending submissions"} for the selected project in the selected date range are included.</p>
           <div className="pc-report-controls" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem", marginBottom: "0.75rem" }}>
             <label style={LABEL_STYLE}>From<input type="date" value={reportFrom} onChange={(e) => { setReportFrom(e.target.value); setReportLoaded(false); }} style={{ ...INPUT_STYLE, marginTop: "0.3rem" }} /></label>
             <label style={LABEL_STYLE}>To<input type="date" value={reportTo} onChange={(e) => { setReportTo(e.target.value); setReportLoaded(false); }} style={{ ...INPUT_STYLE, marginTop: "0.3rem" }} /></label>
