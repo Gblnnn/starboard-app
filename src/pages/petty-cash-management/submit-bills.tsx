@@ -176,7 +176,7 @@ export default function SubmitBills() {
     setLoadingReport(true);
     setReportLoaded(false);
     try {
-      const reportSelect = "id,submission_number,submission_date,status,project_code,emp_id,petty_cash_approver_id,petty_cash_transaction(exp_project_code,trans_date,particulars,exp_amount,approved_amount,fin_approved_amount),petty_cash_reimbursement_payment(payment_amount)";
+      const reportSelect = "id,submission_number,submission_date,status,project_code,emp_id,petty_cash_approver_id,petty_cash_transaction(exp_project_code,trans_date,particulars,exp_amount,approved_amount,fin_approved_amount,fuel_log_id),petty_cash_reimbursement_payment(payment_amount)";
       const pendingQuery = supabase
         .from("petty_cash_submission")
         .select(reportSelect)
@@ -216,8 +216,13 @@ export default function SubmitBills() {
       const employeeNames = new Map((employees || []).map((employee) => [employee.emp_id, employee.name]));
       const rows: BillReportRow[] = submissions.map((submission) => {
         const transactions = submission.petty_cash_transaction || [];
+        const fuelTransactions = transactions.filter((transaction) => transaction.fuel_log_id);
         const approvedAmount = transactions.reduce(
           (total, transaction) => total + Number(transaction.fin_approved_amount ?? transaction.approved_amount ?? transaction.exp_amount),
+          0
+        );
+        const fuelSubmittedAmount = fuelTransactions.reduce(
+          (total, transaction) => total + Number(transaction.exp_amount),
           0
         );
         const reimbursedAmount = submission.status === "approved"
@@ -236,14 +241,22 @@ export default function SubmitBills() {
           custodian_name: employeeNames.get(submission.emp_id) || (submission.emp_id === empId ? userData?.name || "" : ""),
           petty_cash_approver_id: submission.petty_cash_approver_id,
           approver_name: submission.petty_cash_approver_id ? employeeNames.get(submission.petty_cash_approver_id) || "" : "",
-          bills: transactions.map((transaction) => ({
-            exp_project_code: transaction.exp_project_code,
-            trans_date: transaction.trans_date,
-            particulars: transaction.particulars,
-            approved_amount: Number(
-              transaction.fin_approved_amount ?? transaction.approved_amount ?? transaction.exp_amount
-            ),
-          })),
+          bills: [
+            ...transactions.filter((transaction) => !transaction.fuel_log_id).map((transaction) => ({
+              exp_project_code: transaction.exp_project_code,
+              trans_date: transaction.trans_date,
+              particulars: transaction.particulars,
+              approved_amount: Number(
+                transaction.fin_approved_amount ?? transaction.approved_amount ?? transaction.exp_amount
+              ),
+            })),
+            ...(fuelTransactions.length > 0 ? [{
+              exp_project_code: null,
+              trans_date: "",
+              particulars: "Fuel Bills (submitted total)",
+              approved_amount: fuelSubmittedAmount,
+            }] : []),
+          ],
           approved_amount: approvedAmount,
           reimbursed_amount: reimbursedAmount,
           outstanding: submission.status === "approved"
