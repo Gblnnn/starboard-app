@@ -35,6 +35,7 @@ export default function ProjectTimingBreak({ embedMode = false }: { embedMode?: 
   const [rows, setRows] = useState<TimingBreakRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [fillingPreviousMonth, setFillingPreviousMonth] = useState(false);
 
   const loadRows = async () => {
     setLoading(true);
@@ -123,6 +124,44 @@ export default function ProjectTimingBreak({ embedMode = false }: { embedMode?: 
     }
   };
 
+  const fillPreviousMonthDetails = async () => {
+    const [year, month] = selectedMonth.split('-').map(Number);
+    const previousMonth = new Date(year, month - 2, 1);
+    const previousMonthDate = `${previousMonth.getFullYear()}-${String(previousMonth.getMonth() + 1).padStart(2, '0')}-01`;
+
+    setFillingPreviousMonth(true);
+    try {
+      const { data, error } = await supabase
+        .from('project_timing_break')
+        .select('project_code, start_time, end_time, break_hours')
+        .eq('month', previousMonthDate);
+      if (error) throw error;
+
+      const previousRows = new Map((data || []).map((row) => [row.project_code, row]));
+      let filledCount = 0;
+      const updatedRows = rows.map((row) => {
+        if (row.existing || row.start_time || row.end_time || row.break_hours) return row;
+        const previous = previousRows.get(row.project_code);
+        if (!previous) return row;
+
+        filledCount += 1;
+        return {
+          ...row,
+          start_time: displayTime(previous.start_time),
+          end_time: displayTime(previous.end_time),
+          break_hours: previous.break_hours === null ? '' : String(previous.break_hours),
+        };
+      });
+      setRows(updatedRows);
+
+      toast.success(filledCount ? `Filled details for ${filledCount} project${filledCount === 1 ? '' : 's'}. Save changes to keep them.` : 'No previous-month details to fill.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to load previous month details.');
+    } finally {
+      setFillingPreviousMonth(false);
+    }
+  };
+
   const monthLabel = useMemo(() => {
     const [year, month] = selectedMonth.split('-').map(Number);
     return new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric' }).format(new Date(year, month - 1, 1));
@@ -132,10 +171,15 @@ export default function ProjectTimingBreak({ embedMode = false }: { embedMode?: 
     <div className="flex h-full w-full flex-col bg-slate-50">
       <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 py-3">
         <Back title="Project Break Timings" noback={embedMode} />
-        <button type="button" onClick={() => void saveChanges()} disabled={saving || loading} className="inline-flex h-9 items-center gap-2 rounded-lg bg-teal-700 px-4 text-sm font-medium text-white hover:bg-teal-600 disabled:cursor-not-allowed disabled:opacity-50">
-          {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-          Save Changes
-        </button>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => void fillPreviousMonthDetails()} disabled={saving || loading || fillingPreviousMonth} className="inline-flex h-9 items-center rounded-lg border border-teal-700 px-4 text-sm font-medium text-teal-700 hover:bg-teal-50 disabled:cursor-not-allowed disabled:opacity-50">
+            {fillingPreviousMonth ? 'Filling...' : 'Fill Previous Month Details'}
+          </button>
+          <button type="button" onClick={() => void saveChanges()} disabled={saving || loading || fillingPreviousMonth} className="inline-flex h-9 items-center gap-2 rounded-lg bg-teal-700 px-4 text-sm font-medium text-white hover:bg-teal-600 disabled:cursor-not-allowed disabled:opacity-50">
+            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+            Save Changes
+          </button>
+        </div>
       </div>
       
       <div className="flex-1 overflow-y-auto">
