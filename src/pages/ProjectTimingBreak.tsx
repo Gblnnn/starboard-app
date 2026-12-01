@@ -172,8 +172,8 @@ export default function ProjectTimingBreak({ embedMode = false }: { embedMode?: 
       <div className="flex shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 py-3">
         <Back title="Project Break Timings" noback={embedMode} />
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => void fillPreviousMonthDetails()} disabled={saving || loading || fillingPreviousMonth} className="inline-flex h-9 items-center rounded-lg border border-teal-700 px-4 text-sm font-medium text-teal-700 hover:bg-teal-50 disabled:cursor-not-allowed disabled:opacity-50">
-            {fillingPreviousMonth ? 'Filling...' : 'Fill Previous Month Details'}
+          <button type="button" onClick={() => void fillPreviousMonthDetails()} disabled={saving || loading || fillingPreviousMonth} className="inline-flex h-12 w-40 shrink-0 items-center justify-center rounded-lg border border-teal-700 px-3 text-center text-sm font-medium leading-tight text-teal-700 hover:bg-teal-50 disabled:cursor-not-allowed disabled:opacity-50">
+            {fillingPreviousMonth ? 'Filling...' : <>Fill Previous<br />Month Details</>}
           </button>
           <button type="button" onClick={() => void saveChanges()} disabled={saving || loading || fillingPreviousMonth} className="inline-flex h-9 items-center gap-2 rounded-lg bg-teal-700 px-4 text-sm font-medium text-white hover:bg-teal-600 disabled:cursor-not-allowed disabled:opacity-50">
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
