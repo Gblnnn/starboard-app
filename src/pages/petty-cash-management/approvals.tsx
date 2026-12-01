@@ -161,21 +161,6 @@ export default function Approvals() {
   useEffect(() => {
     loadPendingRequests();
     loadPendingSubmissions();
-    const intervalId = window.setInterval(() => {
-      void loadPendingRequests();
-      void loadPendingSubmissions();
-    }, 15000);
-    const refreshWhenVisible = () => {
-      if (document.visibilityState === "visible") {
-        void loadPendingRequests();
-        void loadPendingSubmissions();
-      }
-    };
-    document.addEventListener("visibilitychange", refreshWhenVisible);
-    return () => {
-      window.clearInterval(intervalId);
-      document.removeEventListener("visibilitychange", refreshWhenVisible);
-    };
   }, [loadPendingRequests, loadPendingSubmissions]);
 
   const loadSubLines = async (submissionId: number) => {
