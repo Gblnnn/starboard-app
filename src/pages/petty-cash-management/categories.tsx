@@ -141,7 +141,7 @@ export default function Categories() {
         }
       />
 
-      <div style={{ paddingTop: "5rem", padding: "5rem 1rem 2rem", maxWidth: 560, margin: "0 auto" }}>
+      <div className="pc-page-content" style={{ paddingTop: "5rem", padding: "5rem 1rem 2rem", maxWidth: 560, margin: "0 auto" }}>
         {/* Filter tabs */}
         <div style={{ display: "flex", gap: "0.4rem", marginBottom: "1rem", background: "rgba(100,100,100,0.07)", borderRadius: "0.65rem", padding: "0.2rem" }}>
           {(["all", "active", "inactive"] as const).map((f) => (
