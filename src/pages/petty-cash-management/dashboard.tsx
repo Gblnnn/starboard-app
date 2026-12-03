@@ -838,19 +838,19 @@ export default function Dashboard() {
                         {row.lines.length > 0 && (
                           <div className="pc-activity-table-scroll">
                             <table className="pc-activity-table">
-                              <thead><tr>{["Bill Date", "Bill No.", "Category", "Expense Project", "Particulars", "Claimed", "Verified", "Approved", "Receipt"].map((heading) => <th key={heading}>{heading}</th>)}</tr></thead>
+                              <thead><tr>{["Bill Date", "Category", "Particulars", "Claimed", "Verified", "Approved", "Receipt", "Bill No.", "Expense Project"].map((heading) => <th key={heading} style={{ textAlign: ["Claimed", "Verified", "Approved"].includes(heading) ? "right" : "left" }}>{heading}</th>)}</tr></thead>
                               <tbody>
                                 {row.lines.map((line) => (
                                   <tr key={line.id}>
                                     <td>{moment(line.date).format("DD MMM YYYY")}</td>
-                                    <td>{line.reference}</td>
                                     <td>{line.category}</td>
-                                    <td>{line.projectCode || "—"}</td>
                                     <td>{line.particulars}</td>
-                                    <td>{formatOMR(line.claimedAmount)}</td>
-                                    <td>{line.verifiedAmount === null ? "—" : formatOMR(line.verifiedAmount)}</td>
-                                    <td>{line.approvedAmount === null ? "—" : formatOMR(line.approvedAmount)}</td>
+                                    <td style={{ textAlign: "right" }}>{line.claimedAmount.toFixed(3)}</td>
+                                    <td style={{ textAlign: "right" }}>{line.verifiedAmount === null ? "—" : line.verifiedAmount.toFixed(3)}</td>
+                                    <td style={{ textAlign: "right" }}>{line.approvedAmount === null ? "—" : line.approvedAmount.toFixed(3)}</td>
                                     <td>{line.receiptPath || "—"}</td>
+                                    <td>{line.reference}</td>
+                                    <td>{line.projectCode || "—"}</td>
                                   </tr>
                                 ))}
                               </tbody>
