@@ -225,7 +225,7 @@ export default function Finance() {
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} style={{ minHeight: "100svh", paddingBottom: "2rem" }}>
       <Back fixed blurBG title="Finance" icon={<CreditCard width="1.125rem" />} />
 
-      <div style={{ paddingTop: "5rem", padding: "5rem 1rem 2rem", maxWidth: 680, margin: "0 auto" }}>
+      <div className="pc-page-content" style={{ paddingTop: "5rem", padding: "5rem 1rem 2rem", maxWidth: 680, margin: "0 auto" }}>
         {/* Tab switcher */}
         <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1.25rem", background: "rgba(100,100,100,0.07)", borderRadius: "0.75rem", padding: "0.25rem" }}>
           {(["funding", "reimbursements"] as const).map((t) => (
@@ -263,7 +263,7 @@ export default function Finance() {
                         {PILL(statusColor[req.status] || "#64748b", statusLabel[req.status])}
                       </div>
                       <p style={{ fontSize: "0.82rem", marginBottom: "0.75rem", color: "#64748b" }}>{req.particulars}</p>
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.5rem", marginBottom: "0.875rem" }}>
+                      <div className="pc-finance-metrics" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.5rem", marginBottom: "0.875rem" }}>
                         <div>
                           <p style={{ fontSize: "0.68rem", color: "#64748b" }}>Approved</p>
                           <p style={{ fontWeight: 700 }}>{formatOMR(req.approved_amount)}</p>
