@@ -161,6 +161,21 @@ export default function Approvals() {
   useEffect(() => {
     loadPendingRequests();
     loadPendingSubmissions();
+    const intervalId = window.setInterval(() => {
+      void loadPendingRequests();
+      void loadPendingSubmissions();
+    }, 15000);
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") {
+        void loadPendingRequests();
+        void loadPendingSubmissions();
+      }
+    };
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
   }, [loadPendingRequests, loadPendingSubmissions]);
 
   const loadSubLines = async (submissionId: number) => {
@@ -546,7 +561,7 @@ export default function Approvals() {
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} style={{ minHeight: "100svh", paddingBottom: "2rem" }}>
       <Back fixed blurBG title="Approvals" icon={<ClipboardList width="1.125rem" />} />
 
-      <div style={{ paddingTop: "5rem", padding: "5rem 1rem 2rem", maxWidth: 680, margin: "0 auto" }}>
+      <div className="pc-page-content" style={{ paddingTop: "5rem", padding: "5rem 1rem 2rem", maxWidth: 680, margin: "0 auto" }}>
         {/* Tab switcher */}
         <div style={{
           display: "flex", gap: "0.5rem", marginBottom: "1.25rem",
