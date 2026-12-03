@@ -115,17 +115,12 @@ export default function PettyCashIndex() {
 
         const { data: subData } = await supabase
           .from("petty_cash_submission")
-          .select("id,submission_number,submission_date,project_code,status,petty_cash_transaction(fuel_log_id,exp_amount)")
+          .select("id,submission_number,submission_date,project_code,status")
           .eq("emp_id", empId)
           .not("status", "in", "(cancelled)")
           .order("created_at", { ascending: false })
           .limit(5);
-        setMySubmissions((subData || []).map((submission) => ({
-          ...submission,
-          pendingFuelBillReimbursement: (submission.petty_cash_transaction || [])
-            .filter((transaction) => transaction.fuel_log_id)
-            .reduce((total, transaction) => total + Number(transaction.exp_amount), 0),
-        })));
+        setMySubmissions(subData || []);
       }
 
     } catch (err: any) {
@@ -159,7 +154,7 @@ export default function PettyCashIndex() {
         }
       />
 
-      <div style={{ paddingTop: "4.5rem", padding: "4.5rem 1rem 2rem", maxWidth: 640, margin: "0 auto" }}>
+      <div className="pc-page-content" style={{ paddingTop: "4.5rem", padding: "4.5rem 1rem 2rem", maxWidth: 640, margin: "0 auto" }}>
 
         {/* Total Balance Card */}
         <motion.div
@@ -226,7 +221,7 @@ export default function PettyCashIndex() {
         </motion.div>
 
         {/* Quick Nav Grid */}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem", marginTop: "0.5rem", marginBottom: "1.5rem" }}>
+        <div className="pc-nav-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem", marginTop: "0.5rem", marginBottom: "1.5rem" }}>
           {[
             { label: "Approvals", icon: <ClipboardList width="1.25rem" />, path: "/petty-cash/approvals", badge: pendingApprovalCounts.total, color: "#d97706", show: canAccessApprovals },
             { label: "Finance", icon: <CreditCard width="1.25rem" />, path: "/petty-cash/finance", badge: 0, color: "#7c3aed", show: canAccessFinance },
@@ -392,11 +387,6 @@ export default function PettyCashIndex() {
                 <div>
                   <p style={{ fontWeight: 600, fontSize: "0.85rem" }}>{sub.submission_number}</p>
                   <p style={{ fontSize: "0.72rem", color: "#64748b" }}>{sub.project_code} · {sub.submission_date}</p>
-                  {sub.pendingFuelBillReimbursement > 0 && (
-                    <p style={{ fontSize: "0.72rem", color: "#d97706", marginTop: "0.2rem" }}>
-                      Pending Fuel Bill Reimbursement: {formatOMR(sub.pendingFuelBillReimbursement)}
-                    </p>
-                  )}
                 </div>
                 <span style={PILL_STYLE(statusColor[sub.status] || "#64748b")}>{statusLabel[sub.status] || sub.status}</span>
               </motion.div>
