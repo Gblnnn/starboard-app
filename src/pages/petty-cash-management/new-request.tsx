@@ -309,7 +309,7 @@ export default function NewRequest() {
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} style={{ minHeight: "100svh", paddingBottom: "2rem" }}>
       <Back fixed blurBG title="New Cash Request" icon={<PlusCircle width="1.125rem" />} />
 
-      <div style={{ paddingTop: "5rem", padding: "5rem 1rem 2rem", maxWidth: 560, margin: "0 auto" }}>
+      <div className="pc-page-content" style={{ paddingTop: "5rem", padding: "5rem 1rem 2rem", maxWidth: 560, margin: "0 auto" }}>
 
         {/* Project */}
         <div style={{ marginBottom: "1.25rem" }}>
