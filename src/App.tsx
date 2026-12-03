@@ -9,6 +9,7 @@ import { useBackgroundProcess } from "./context/BackgroundProcessContext";
 import { preloadMrzWorker } from "./utils/mrzWorker";
 import { preloadOcrWorker } from "./utils/ocrWorker";
 import { refreshPhonebookCache } from "./utils/phonebookCache";
+import "./pages/petty-cash-management/petty-cash-responsive.css";
 
 // Import critical startup pages immediately (no lazy loading)
 import { Loader2 } from "lucide-react";
