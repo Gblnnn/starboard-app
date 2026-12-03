@@ -148,6 +148,9 @@ export default function SubmitBills() {
   const reportRowsForDisplay = printStatus
     ? billReportRows.filter((submission) => statusesForPrint.includes(submission.status))
     : billReportRows;
+  const hasApprovedSubmissions = billReportRows.some((submission) =>
+    APPROVED_BILL_STATUSES.includes(submission.status)
+  );
   const reportCustodians = [...new Set(reportRowsForDisplay.map(
     (submission) => `${submission.custodian_name || "Unknown"} (${submission.emp_id})`
   ))];
@@ -809,8 +812,14 @@ export default function SubmitBills() {
                 <Printer width="0.9rem" /> Print Pending
               </button>
             )}
-            {reportLoaded && APPROVED_BILL_STATUSES.some((status) => billReportRows.some((submission) => submission.status === status)) && (
-              <button type="button" onClick={() => setPrintStatus("approved")} style={{ flex: "1 1 0", padding: "0.7rem 0.5rem", borderRadius: "0.6rem", border: "1px solid rgba(100,100,100,0.2)", background: "transparent", fontWeight: 600, cursor: "pointer", display: "flex", justifyContent: "center", alignItems: "center", gap: "0.4rem", whiteSpace: "nowrap" }}>
+            {reportLoaded && (
+              <button
+                type="button"
+                onClick={() => setPrintStatus("approved")}
+                disabled={!hasApprovedSubmissions}
+                title={!hasApprovedSubmissions ? "No approved submissions in the selected date range" : undefined}
+                style={{ flex: "1 1 0", padding: "0.7rem 0.5rem", borderRadius: "0.6rem", border: "1px solid rgba(100,100,100,0.2)", background: "transparent", fontWeight: 600, cursor: hasApprovedSubmissions ? "pointer" : "not-allowed", opacity: hasApprovedSubmissions ? 1 : 0.5, display: "flex", justifyContent: "center", alignItems: "center", gap: "0.4rem", whiteSpace: "nowrap" }}
+              >
                 <Printer width="0.9rem" /> Print Approved
               </button>
             )}
