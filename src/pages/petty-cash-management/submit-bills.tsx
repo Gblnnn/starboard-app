@@ -176,7 +176,7 @@ export default function SubmitBills() {
     setLoadingReport(true);
     setReportLoaded(false);
     try {
-      const reportSelect = "id,submission_number,submission_date,status,project_code,emp_id,petty_cash_approver_id,petty_cash_reimbursement_payment(payment_amount)";
+      const reportSelect = "id,submission_number,submission_date,status,project_code,emp_id,petty_cash_approver_id,petty_cash_transaction(exp_project_code,trans_date,particulars,exp_amount,approved_amount,fin_approved_amount),petty_cash_reimbursement_payment(payment_amount)";
       const pendingQuery = supabase
         .from("petty_cash_submission")
         .select(reportSelect)
@@ -187,16 +187,7 @@ export default function SubmitBills() {
         .order("submission_date", { ascending: true });
       if (!isAdmin) pendingQuery.eq("emp_id", empId!);
 
-      const fuelInPeriodQuery = supabase
-        .from("fuel_log")
-        .select("petty_cash_submission_id")
-        .eq("project", selectedProject)
-        .gte("date", reportFrom)
-        .lte("date", reportTo)
-        .not("petty_cash_submission_id", "is", null);
-      if (!isAdmin) fuelInPeriodQuery.eq("employee_code", empId!);
-
-      const [approvedResult, pendingResult, fuelInPeriodResult] = await Promise.all([
+      const [approvedResult, pendingResult] = await Promise.all([
         supabase
           .from("petty_cash_submission")
           .select(reportSelect)
@@ -206,55 +197,13 @@ export default function SubmitBills() {
           .lte("submission_date", reportTo)
           .order("submission_date", { ascending: true }),
         pendingQuery,
-        fuelInPeriodQuery,
       ]);
       if (approvedResult.error) throw approvedResult.error;
       if (pendingResult.error) throw pendingResult.error;
-      if (fuelInPeriodResult.error) throw fuelInPeriodResult.error;
-
-      const fuelSubmissionIds = [...new Set((fuelInPeriodResult.data || [])
-        .map((fuelLog) => fuelLog.petty_cash_submission_id)
-        .filter((submissionId): submissionId is number => submissionId !== null))];
-      const fuelSubmissionsResult = fuelSubmissionIds.length
-        ? await (async () => {
-          let query = supabase
-            .from("petty_cash_submission")
-            .select(reportSelect)
-            .eq("project_code", selectedProject)
-            .in("id", fuelSubmissionIds)
-            .in("status", [...PENDING_BILL_STATUSES, ...APPROVED_BILL_STATUSES]);
-          if (!isAdmin) query = query.eq("emp_id", empId!);
-          return query;
-        })()
-        : { data: [], error: null };
-      if (fuelSubmissionsResult.error) throw fuelSubmissionsResult.error;
-
-      const submissionRows = [
+      const submissions = [
         ...(approvedResult.data || []),
         ...(pendingResult.data || []),
-        ...(fuelSubmissionsResult.data || []),
-      ];
-      const submissions = [...new Map(submissionRows.map((submission) => [submission.id, submission])).values()]
-        .sort((a, b) => a.submission_date.localeCompare(b.submission_date));
-
-      const submissionIds = submissions.map((submission) => submission.id);
-      const [transactionsResult, fuelLogsResult] = submissionIds.length
-        ? await Promise.all([
-          supabase
-            .from("petty_cash_transaction")
-            .select("submission_id,exp_project_code,trans_date,particulars,exp_amount,approved_amount,fin_approved_amount,fuel_log_id,petty_cash_expense_category(category_name)")
-            .in("submission_id", submissionIds),
-          supabase
-            .from("fuel_log")
-            .select("id,petty_cash_submission_id,amount_spent")
-            .in("petty_cash_submission_id", submissionIds),
-        ])
-        : [
-          { data: [], error: null },
-          { data: [], error: null },
-        ];
-      if (transactionsResult.error) throw transactionsResult.error;
-      if (fuelLogsResult.error) throw fuelLogsResult.error;
+      ].sort((a, b) => a.submission_date.localeCompare(b.submission_date));
 
       const employeeIds = [...new Set(submissions.flatMap((submission) => [
         submission.emp_id,
@@ -266,23 +215,11 @@ export default function SubmitBills() {
       if (employeesError) throw employeesError;
       const employeeNames = new Map((employees || []).map((employee) => [employee.emp_id, employee.name]));
       const rows: BillReportRow[] = submissions.map((submission) => {
-        const transactions = (transactionsResult.data || []).filter(
-          (transaction) => transaction.submission_id === submission.id
-        );
-        const isFuelTransaction = (transaction: (typeof transactions)[number]) =>
-          Boolean(transaction.fuel_log_id)
-          || transaction.petty_cash_expense_category?.[0]?.category_name?.trim().toLowerCase() === "fuel";
-        const fuelTransactions = transactions.filter(isFuelTransaction);
-        const submissionFuelLogs = (fuelLogsResult.data || []).filter(
-          (fuelLog) => fuelLog.petty_cash_submission_id === submission.id
-        );
+        const transactions = submission.petty_cash_transaction || [];
         const approvedAmount = transactions.reduce(
           (total, transaction) => total + Number(transaction.fin_approved_amount ?? transaction.approved_amount ?? transaction.exp_amount),
           0
         );
-        const fuelSubmittedAmount = fuelTransactions.length > 0
-          ? fuelTransactions.reduce((total, transaction) => total + Number(transaction.exp_amount), 0)
-          : submissionFuelLogs.reduce((total, fuelLog) => total + Number(fuelLog.amount_spent), 0);
         const reimbursedAmount = submission.status === "approved"
           ? (submission.petty_cash_reimbursement_payment || []).reduce(
             (total, payment) => total + Number(payment.payment_amount || 0),
@@ -299,22 +236,14 @@ export default function SubmitBills() {
           custodian_name: employeeNames.get(submission.emp_id) || (submission.emp_id === empId ? userData?.name || "" : ""),
           petty_cash_approver_id: submission.petty_cash_approver_id,
           approver_name: submission.petty_cash_approver_id ? employeeNames.get(submission.petty_cash_approver_id) || "" : "",
-          bills: [
-            ...transactions.filter((transaction) => !isFuelTransaction(transaction)).map((transaction) => ({
-              exp_project_code: transaction.exp_project_code,
-              trans_date: transaction.trans_date,
-              particulars: transaction.particulars,
-              approved_amount: Number(
-                transaction.fin_approved_amount ?? transaction.approved_amount ?? transaction.exp_amount
-              ),
-            })),
-            ...(fuelTransactions.length > 0 || submissionFuelLogs.length > 0 ? [{
-              exp_project_code: null,
-              trans_date: "",
-              particulars: "Fuel Bills (submitted total)",
-              approved_amount: fuelSubmittedAmount,
-            }] : []),
-          ],
+          bills: transactions.map((transaction) => ({
+            exp_project_code: transaction.exp_project_code,
+            trans_date: transaction.trans_date,
+            particulars: transaction.particulars,
+            approved_amount: Number(
+              transaction.fin_approved_amount ?? transaction.approved_amount ?? transaction.exp_amount
+            ),
+          })),
           approved_amount: approvedAmount,
           reimbursed_amount: reimbursedAmount,
           outstanding: submission.status === "approved"
@@ -902,13 +831,13 @@ export default function SubmitBills() {
                 <table className="pc-report-table" style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed", fontSize: "0.63rem" }}>
                   <colgroup>
                     <col style={{ width: "4%" }} /><col style={{ width: "9%" }} /><col style={{ width: "10%" }} />
-                    <col style={{ width: "12%" }} /><col style={{ width: "8%" }} /><col style={{ width: "19%" }} />
+                    <col style={{ width: "12%" }} /><col style={{ width: "12%" }} /><col style={{ width: "15%" }} />
                     <col style={{ width: "10%" }} /><col style={{ width: "10%" }} /><col style={{ width: "9%" }} />
                     <col style={{ width: "9%" }} />
                   </colgroup>
                   <thead><tr style={{ background: "#e5e7eb" }}>
                     {["S/N", "Submission Date", "Submission No.", "Status", "Bill Date", "Bill Details", "Expense Project", "Bill Amount", "Reimbursed", "Outstanding"].map((heading) => (
-                      <th key={heading} style={{ border: "1px solid #111", padding: "0.4rem", textAlign: ["Bill Amount", "Reimbursed", "Outstanding"].includes(heading) ? "right" : "left" }}>{heading}</th>
+                      <th key={heading} style={{ border: "1px solid #111", padding: "0.4rem", textAlign: ["Bill Amount", "Reimbursed", "Outstanding"].includes(heading) ? "right" : "left", whiteSpace: heading === "Bill Date" ? "nowrap" : undefined }}>{heading}</th>
                     ))}
                   </tr></thead>
                   <tbody>
@@ -923,16 +852,12 @@ export default function SubmitBills() {
                             <td style={{ border: "1px solid #111", padding: "0.4rem" }}>{billIndex === 0 ? moment(submission.submission_date).format("DD MMM YYYY") : ""}</td>
                             <td style={{ border: "1px solid #111", padding: "0.4rem" }}>{billIndex === 0 ? submission.submission_number : ""}</td>
                             <td style={{ border: "1px solid #111", padding: "0.4rem" }}>{billIndex === 0 ? statusLabel[submission.status] || submission.status : ""}</td>
-                            <td style={{ border: "1px solid #111", padding: "0.4rem" }}>{bill.trans_date ? moment(bill.trans_date).format("DD MMM YYYY") : "—"}</td>
+                            <td style={{ border: "1px solid #111", padding: "0.4rem", whiteSpace: "nowrap" }}>{bill.trans_date ? moment(bill.trans_date).format("DD MMM YYYY") : "—"}</td>
                             <td style={{ border: "1px solid #111", padding: "0.4rem" }}>{bill.particulars}</td>
                             <td style={{ border: "1px solid #111", padding: "0.4rem" }}>
-                              {bill.exp_project_code
-                                ? printStatus === "pending"
-                                  ? bill.exp_project_code
-                                  : `${bill.exp_project_code}${projectNameByCode.get(bill.exp_project_code) ? ` — ${projectNameByCode.get(bill.exp_project_code)}` : ""}`
-                                : "—"}
+                              {bill.exp_project_code || "—"}
                             </td>
-                            <td style={{ border: "1px solid #111", padding: "0.4rem", textAlign: "right" }}>{formatOMR(bill.approved_amount)}</td>
+                            <td style={{ border: "1px solid #111", padding: "0.4rem", textAlign: "right" }}>{bill.approved_amount.toFixed(3)}</td>
                             <td style={{ border: "1px solid #111", padding: "0.4rem", textAlign: "right" }}>—</td>
                             <td style={{ border: "1px solid #111", padding: "0.4rem", textAlign: "right" }}>—</td>
                           </tr>
