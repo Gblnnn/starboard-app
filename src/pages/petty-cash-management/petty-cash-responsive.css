@@ -1,0 +1,144 @@
+.pc-page-content {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+}
+
+.pc-activity-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.pc-activity-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.pc-activity-metrics > div {
+  min-width: 0;
+  border-radius: 0.5rem;
+  background: rgba(100, 100, 100, 0.06);
+  padding: 0.55rem;
+}
+
+.pc-activity-metrics span,
+.pc-activity-metrics strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.pc-activity-metrics span {
+  color: #64748b;
+  font-size: 0.68rem;
+}
+
+.pc-activity-metrics strong {
+  margin-top: 0.15rem;
+  font-size: 0.75rem;
+}
+
+.pc-activity-workflow {
+  display: grid;
+  gap: 0.25rem;
+  margin-bottom: 0.75rem;
+  font-size: 0.72rem;
+  overflow-wrap: anywhere;
+}
+
+.pc-activity-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.pc-activity-table {
+  width: 100%;
+  min-width: 880px;
+  border-collapse: collapse;
+  font-size: 0.7rem;
+}
+
+.pc-activity-table th,
+.pc-activity-table td {
+  border: 1px solid rgba(100, 100, 100, 0.18);
+  padding: 0.45rem;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.pc-activity-table th {
+  background: rgba(100, 100, 100, 0.08);
+  white-space: nowrap;
+}
+
+.pc-activity-controls input {
+  box-sizing: border-box;
+}
+
+.pc-project-balances {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.pc-project-balances > button {
+  margin-bottom: 0 !important;
+}
+
+@media (min-width: 768px) {
+  .pc-page-content {
+    max-width: 100% !important;
+    padding-left: 1.5rem !important;
+    padding-right: 1.5rem !important;
+  }
+
+  .pc-activity-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .pc-page-content {
+    max-width: 1440px !important;
+    padding-left: 2rem !important;
+    padding-right: 2rem !important;
+  }
+
+  .pc-summary-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+
+  .pc-activity-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pc-nav-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+
+  .pc-project-balances {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .pc-page-content {
+    padding-left: 0.75rem !important;
+    padding-right: 0.75rem !important;
+  }
+
+  .pc-activity-controls {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .pc-bill-balance-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .pc-bill-balance-metrics > div:last-child {
+    grid-column: 1 / -1;
+  }
+}
