@@ -472,7 +472,7 @@ export default function Assignments() {
         }
       />
 
-      <div style={{ paddingTop: "5rem", padding: "5rem 1rem 2rem", maxWidth: 680, margin: "0 auto" }}>
+      <div className="pc-page-content" style={{ paddingTop: "5rem", padding: "5rem 1rem 2rem", maxWidth: 680, margin: "0 auto" }}>
         {loading ? (
           <div style={{ textAlign: "center", padding: "3rem" }}><Loader2 className="animate-spin" /></div>
         ) : (
