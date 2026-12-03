@@ -540,7 +540,7 @@ export default function SubmitBills() {
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} style={{ minHeight: "100svh", paddingBottom: "3rem" }}>
       <Back fixed blurBG title="Submit Bills" icon={<FileText width="1.125rem" />} />
 
-      <div style={{ paddingTop: "5rem", padding: "5rem 1rem 2rem", maxWidth: 640, margin: "0 auto" }}>
+      <div className="pc-page-content" style={{ paddingTop: "5rem", padding: "5rem 1rem 2rem", maxWidth: 640, margin: "0 auto" }}>
 
         {/* Project */}
         <div style={{ marginBottom: "1rem" }}>
@@ -573,7 +573,7 @@ export default function SubmitBills() {
 
         {/* Balance indicator */}
         {selectedAssignment && (
-          <div style={{
+          <div className="pc-bill-balance-metrics" style={{
             padding: "0.875rem 1rem", borderRadius: "0.75rem",
             background: "rgba(30,58,95,0.08)", border: "1px solid rgba(30,58,95,0.15)",
             marginBottom: "1.25rem", display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.5rem",
