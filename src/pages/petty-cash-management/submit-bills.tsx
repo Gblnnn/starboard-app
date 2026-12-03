@@ -840,7 +840,7 @@ export default function SubmitBills() {
                 <table className="pc-report-table" style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed", fontSize: "0.63rem" }}>
                   <colgroup>
                     <col style={{ width: "4%" }} /><col style={{ width: "9%" }} /><col style={{ width: "10%" }} />
-                    <col style={{ width: "12%" }} /><col style={{ width: "12%" }} /><col style={{ width: "15%" }} />
+                    <col style={{ width: "12%" }} /><col style={{ width: "9%" }} /><col style={{ width: "18%" }} />
                     <col style={{ width: "10%" }} /><col style={{ width: "10%" }} /><col style={{ width: "9%" }} />
                     <col style={{ width: "9%" }} />
                   </colgroup>
