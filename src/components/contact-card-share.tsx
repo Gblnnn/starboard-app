@@ -11,6 +11,7 @@ import {
 import { useAuth } from "@/components/AuthProvider";
 import { supabase } from "@/lib/supabase";
 import { Building2, Contact, Download, Loader2, Share2 } from "lucide-react";
+import QRCode from "qrcode";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -85,10 +86,12 @@ export default function ContactCardShare() {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [employee, setEmployee] = useState<EmployeeContact | null>(null);
+  const [qrCodeUrl, setQrCodeUrl] = useState("");
 
   const loadContact = async () => {
     setOpen(true);
     setEmployee(null);
+    setQrCodeUrl("");
 
     if (!userData?.email) {
       toast.error("Sign in to share your contact card.");
@@ -125,7 +128,13 @@ export default function ContactCardShare() {
         throw new Error("No employee record was found for your account.");
       }
 
+      const qrCode = await QRCode.toDataURL(createVCard(employeeData), {
+        width: 256,
+        margin: 2,
+        errorCorrectionLevel: "M",
+      });
       setEmployee(employeeData);
+      setQrCodeUrl(qrCode);
     } catch (error) {
       console.error("Error loading employee contact card:", error);
       toast.error(error instanceof Error ? error.message : "Could not load your employee contact card.");
@@ -199,12 +208,21 @@ export default function ContactCardShare() {
             </div>
           ) : employee ? (
             <div className="space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm">
-              <div>
-                <p className="font-semibold text-slate-900">{employee.name}</p>
-                {employee.designation && <p className="text-slate-600">{employee.designation}</p>}
-                {employee.email && <p className="text-slate-600">{employee.email}</p>}
-                {employee.phone && <p className="text-slate-600">{employee.phone}</p>}
-                {employee.cug && employee.cug !== employee.phone && <p className="text-slate-600">CUG: {employee.cug}</p>}
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold text-slate-900">{employee.name}</p>
+                  {employee.designation && <p className="text-slate-600">{employee.designation}</p>}
+                  {employee.email && <p className="text-slate-600">{employee.email}</p>}
+                  {employee.phone && <p className="text-slate-600">{employee.phone}</p>}
+                  {employee.cug && employee.cug !== employee.phone && <p className="text-slate-600">CUG: {employee.cug}</p>}
+                </div>
+                {qrCodeUrl && (
+                  <img
+                    className="h-24 w-24 shrink-0 rounded bg-white"
+                    src={qrCodeUrl}
+                    alt={`QR code for ${employee.name}'s contact card`}
+                  />
+                )}
               </div>
               <div className="border-t border-slate-200 pt-3">
                 <p className="flex items-center gap-2 font-semibold text-slate-900">
