@@ -52,12 +52,14 @@ const FuelLogPrintableReport = ({
   fromDate,
   toDate,
   printOnly = false,
+  pageBreakBefore = false,
 }: {
   rows: FuelReportRow[];
   employees: FuelReportEmployee[];
   fromDate: string;
   toDate: string;
   printOnly?: boolean;
+  pageBreakBefore?: boolean;
 }) => {
   const employeeNames = new Map(employees.map((employee) => [employee.empId, employee.name]));
   const totalAmount = rows.reduce((total, row) => total + (Number(row.amount_spent) || 0), 0);
@@ -69,7 +71,7 @@ const FuelLogPrintableReport = ({
     : `${moment(fromDate).format("DD MMM YYYY")} - ${moment(toDate).format("DD MMM YYYY")}`;
 
   return (
-    <section className={`fuel-report-document ${printOnly ? "fuel-report-print-only" : ""}`} aria-label="Fuel reimbursement report">
+    <section className={`fuel-report-document ${printOnly ? "fuel-report-print-only" : ""} ${pageBreakBefore ? "fuel-report-page-break" : ""}`} aria-label="Fuel reimbursement report">
       <header className="fuel-report-heading">
         <img src="/sohar_star_logo.png" alt="Sohar Star logo" />
         <div>
@@ -864,6 +866,9 @@ export default function FuelLog() {
   const [fuelReportEmployeeId, setFuelReportEmployeeId] = useState(userData?.role === "admin" ? "ALL" : "");
   const [fuelReportFromDate, setFuelReportFromDate] = useState(moment().startOf("month").format("YYYY-MM-DD"));
   const [fuelReportToDate, setFuelReportToDate] = useState(moment().format("YYYY-MM-DD"));
+  const [fuelReportProject, setFuelReportProject] = useState("ALL");
+  const [fuelReportProjects, setFuelReportProjects] = useState<string[]>([]);
+  const [fuelReportProjectsLoading, setFuelReportProjectsLoading] = useState(false);
   const [fuelReportRows, setFuelReportRows] = useState<FuelReportRow[] | null>(null);
   const [fuelReportLoading, setFuelReportLoading] = useState(false);
   const { addProcess, updateProcess } = useBackgroundProcess();
@@ -1002,6 +1007,74 @@ export default function FuelLog() {
     void loadFuelReportEmployees();
     return () => { cancelled = true; };
   }, [fuelReportOpen, userData?.email, userData?.emp_id, userData?.role]);
+
+  useEffect(() => {
+    if (!fuelReportOpen || fuelReportEmployeesLoading) return;
+    const isAdmin = userData?.role === "admin";
+    const employee = isAdmin
+      ? fuelReportEmployees.find((option) => option.empId === fuelReportEmployeeId)
+      : fuelReportEmployees[0];
+    if ((!isAdmin && !employee) || (isAdmin && fuelReportEmployeeId !== "ALL" && !employee)) {
+      setFuelReportProjects([]);
+      setFuelReportProject("ALL");
+      setFuelReportProjectsLoading(false);
+      return;
+    }
+    if (!fuelReportFromDate || !fuelReportToDate || fuelReportFromDate > fuelReportToDate) {
+      setFuelReportProjects([]);
+      setFuelReportProject("ALL");
+      setFuelReportProjectsLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    const loadFuelReportProjects = async () => {
+      setFuelReportProjectsLoading(true);
+      try {
+        const projects = new Set<string>();
+        let offset = 0;
+        let pageRows: Array<{ project: string | null }>;
+        do {
+          let query = supabase
+            .from("fuel_log")
+            .select("project")
+            .gte("date", fuelReportFromDate)
+            .lt("date", moment(fuelReportToDate).add(1, "day").format("YYYY-MM-DD"));
+          if (!isAdmin || fuelReportEmployeeId !== "ALL") {
+            query = query.eq("employee_code", employee?.empId || "");
+          }
+          const { data, error } = await query.range(offset, offset + 499);
+          if (error) throw error;
+          if (cancelled) return;
+          pageRows = (data || []) as Array<{ project: string | null }>;
+          pageRows.forEach((row) => {
+            const project = String(row.project || "").trim();
+            if (project) projects.add(project);
+          });
+          offset += 500;
+        } while (pageRows.length === 500);
+
+        if (cancelled) return;
+        const projectOptions = Array.from(projects).sort((a, b) => a.localeCompare(b));
+        setFuelReportProjects(projectOptions);
+        setFuelReportProject((current) => projectOptions.includes(current) ? current : "ALL");
+      } catch (error) {
+        if (!cancelled) toast.error(error instanceof Error ? error.message : "Unable to load projects for the report.");
+      } finally {
+        if (!cancelled) setFuelReportProjectsLoading(false);
+      }
+    };
+    void loadFuelReportProjects();
+    return () => { cancelled = true; };
+  }, [
+    fuelReportOpen,
+    fuelReportEmployeesLoading,
+    fuelReportEmployees,
+    fuelReportEmployeeId,
+    fuelReportFromDate,
+    fuelReportToDate,
+    userData?.role,
+  ]);
 
   // Calculate monthly fuel consumption and mileage
   const monthlyData = (() => {
@@ -1441,14 +1514,18 @@ export default function FuelLog() {
         if (!isAdmin || fuelReportEmployeeId !== "ALL") {
           query = query.eq("employee_code", reportEmployeeId);
         }
+        if (fuelReportProject !== "ALL") query = query.eq("project", fuelReportProject);
         const { data, error } = await query.range(offset, offset + 499);
         if (error) throw error;
         pageRows = (data || []) as FuelReportRow[];
         reportRows.push(...pageRows);
         offset += 500;
       } while (pageRows.length === 500);
-      setFuelReportRows(reportRows);
-      if (!reportRows.length) toast.info("No fuel log records were found for the selected filters.");
+      const projectRows = fuelReportProject === "ALL"
+        ? reportRows.filter((row) => String(row.project || "").trim())
+        : reportRows;
+      setFuelReportRows(projectRows);
+      if (!projectRows.length) toast.info("No fuel log records were found for the selected filters.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Unable to load the fuel report.");
       setFuelReportRows(null);
@@ -1458,7 +1535,7 @@ export default function FuelLog() {
   };
 
   const printFuelReport = () => {
-    if (!fuelReportRows?.length) return;
+    if (!fuelReportDocuments.length) return;
     const cleanup = () => document.body.classList.remove("fuel-log-report-print");
     document.body.classList.add("fuel-log-report-print");
     window.addEventListener("afterprint", cleanup, { once: true });
@@ -1513,6 +1590,16 @@ export default function FuelLog() {
   const reportEmployeesForCurrentUser = userData?.role === "admin"
     ? fuelReportEmployees
     : fuelReportEmployees.slice(0, 1);
+  const fuelReportDocuments = fuelReportRows?.length
+    ? fuelReportProject === "ALL"
+      ? fuelReportProjects
+        .map((project) => ({
+          project,
+          rows: fuelReportRows.filter((row) => String(row.project || "").trim() === project),
+        }))
+        .filter((report) => report.rows.length > 0)
+      : [{ project: fuelReportProject, rows: fuelReportRows }]
+    : [];
 
   return (
     <>
@@ -1570,6 +1657,7 @@ export default function FuelLog() {
           body.fuel-log-report-print .fuel-report-print-only,
           body.fuel-log-report-print .fuel-report-print-only * { visibility: visible !important; }
           body.fuel-log-report-print .fuel-report-print-only { display: block !important; position: static; width: 100%; padding: 0; }
+          body.fuel-log-report-print .fuel-report-page-break { break-before: page; page-break-before: always; }
           body.fuel-log-report-print .fuel-report-heading h1 { font-size: 14px; }
           body.fuel-log-report-print .fuel-report-heading p { margin-bottom: 8px; font-size: 11px; }
           body.fuel-log-report-print .fuel-report-heading h2 { margin-bottom: 7px; font-size: 12px; }
@@ -2215,7 +2303,7 @@ export default function FuelLog() {
         <DialogContent style={{ width: "min(96vw, 1200px)", maxWidth: "96vw", maxHeight: "92vh", overflowY: "auto", padding: "1rem" }}>
           <DialogHeader>
             <DialogTitle>Fuel Log Report</DialogTitle>
-            <DialogDescription>Select an employee and date range to preview and print the reimbursement report.</DialogDescription>
+            <DialogDescription>Select an employee, project, and date range to preview and print the reimbursement report.</DialogDescription>
           </DialogHeader>
           <div className="fuel-report-filters">
             <label>Employee
@@ -2234,22 +2322,43 @@ export default function FuelLog() {
             <label>To date
               <input type="date" value={fuelReportToDate} onChange={(event) => { setFuelReportToDate(event.target.value); setFuelReportRows(null); }} />
             </label>
-            <button type="button" onClick={() => void loadFuelReport()} disabled={fuelReportLoading || fuelReportEmployeesLoading || (userData?.role !== "admin" && !fuelReportEmployees.length)}>
+            <label>Project
+              <select
+                value={fuelReportProject}
+                onChange={(event) => { setFuelReportProject(event.target.value); setFuelReportRows(null); }}
+                disabled={fuelReportProjectsLoading}
+              >
+                <option value="ALL">All projects (separate pages)</option>
+                {fuelReportProjects.map((project) => (
+                  <option key={project} value={project}>
+                    {projectOptions.find((option) => option.code === project)?.name
+                      ? `${project} - ${projectOptions.find((option) => option.code === project)?.name}`
+                      : project}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="button" onClick={() => void loadFuelReport()} disabled={fuelReportLoading || fuelReportEmployeesLoading || fuelReportProjectsLoading || (userData?.role !== "admin" && !fuelReportEmployees.length)}>
               {fuelReportLoading ? <Loader2 className="animate-spin" width="1rem" /> : null}View Report
             </button>
-            <button type="button" onClick={printFuelReport} disabled={!fuelReportRows?.length} className="fuel-report-print-button">
+            <button type="button" onClick={printFuelReport} disabled={!fuelReportDocuments.length} className="fuel-report-print-button">
               <Printer width="1rem" />Print
             </button>
           </div>
           {fuelReportRows === null ? (
             <p className="fuel-report-empty">Choose the filters and select View Report.</p>
           ) : fuelReportRows.length ? (
-            <FuelLogPrintableReport
-              rows={fuelReportRows}
-              employees={fuelReportEmployees}
-              fromDate={fuelReportFromDate}
-              toDate={fuelReportToDate}
-            />
+            fuelReportDocuments.map((report, index) => (
+              <div key={report.project}>
+                <FuelLogPrintableReport
+                  rows={report.rows}
+                  employees={fuelReportEmployees}
+                  fromDate={fuelReportFromDate}
+                  toDate={fuelReportToDate}
+                  pageBreakBefore={index > 0}
+                />
+              </div>
+            ))
           ) : (
             <p className="fuel-report-empty">No fuel log records were found for the selected filters.</p>
           )}
@@ -2267,15 +2376,18 @@ export default function FuelLog() {
         updating={deleting}
         disabled={deleting}
       />
-      {fuelReportRows?.length ? (
-        <FuelLogPrintableReport
-          rows={fuelReportRows}
-          employees={fuelReportEmployees}
-          fromDate={fuelReportFromDate}
-          toDate={fuelReportToDate}
-          printOnly
-        />
-      ) : null}
+      {fuelReportDocuments.map((report, index) => (
+        <div key={report.project}>
+          <FuelLogPrintableReport
+            rows={report.rows}
+            employees={fuelReportEmployees}
+            fromDate={fuelReportFromDate}
+            toDate={fuelReportToDate}
+            printOnly
+            pageBreakBefore={index > 0}
+          />
+        </div>
+      ))}
     </>
   );
 }
