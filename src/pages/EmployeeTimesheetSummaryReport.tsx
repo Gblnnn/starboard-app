@@ -168,6 +168,21 @@ function toDisplayRow(row: SummaryRow): DisplayRow {
   };
 }
 
+function deduplicateRows(rows: DisplayRow[]): DisplayRow[] {
+  const seen = new Set<string>();
+  return rows.filter((row) => {
+    const key = JSON.stringify([
+      row.company_name, row.emp_id, row.name, row.nationality, row.emp_type, row.employee_status,
+      row.date, row.punch_in, row.punch_out, row.overtime, row.break_hours, row.break_hour,
+      row.project_code, row.timesheet_status, row.timecard_status, row.remarks,
+      row.total_working_hours, row.weekend_ot_minutes,
+    ]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function columnValue(row: DisplayRow, key: ColumnKey, serialNumber?: number): string {
   if (key === 'serialNumber') return serialNumber === undefined ? '' : String(serialNumber);
   return String(row[key] ?? '');
@@ -309,7 +324,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
   const [loading, setLoading] = useState(true);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [search, setSearch] = useState('');
-  const [dateFilter, setDateFilter] = useState('');
+  const [dateFilter, setDateFilter] = useState(() => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' }));
   const [monthFilter, setMonthFilter] = useState('');
   const [calendarMode, setCalendarMode] = useState<'day' | 'month'>('day');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -345,6 +360,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
   const [employeeOptions, setEmployeeOptions] = useState<EmployeeOption[]>([]);
   const reportRef = useRef<HTMLDivElement>(null);
   const requestIdRef = useRef(0);
+  const fetchedRowsCountRef = useRef(0);
   const assignedPrintRequestIdRef = useRef(0);
 
   useEffect(() => {
@@ -530,6 +546,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
 
   const fetchRows = useCallback(async (reset = true, offset = 0) => {
   const requestId = ++requestIdRef.current;    
+    if (reset) fetchedRowsCountRef.current = 0;
     setLoading(true);
     try {
       let startDate = dateFilter;
@@ -557,14 +574,15 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
       const { data, error } = await query;
       if (error) throw error;
       if (requestId !== requestIdRef.current) return;      
-      const nextRows = (data || []).map((row) => toDisplayRow(row as SummaryRow));
+      fetchedRowsCountRef.current = reset ? (data || []).length : pageOffset + (data || []).length;
+      const nextRows = deduplicateRows((data || []).map((row) => toDisplayRow(row as SummaryRow)));
         setFilterOptions((current) => ({
         companies: Array.from(new Set([...current.companies, ...nextRows.map((row) => row.company_name).filter(Boolean) as string[]])).sort(),
 //        employees: current.employees,
         statuses: Array.from(new Set([...current.statuses, ...nextRows.map((row) => row.timecard_status).filter(Boolean) as string[]])).sort(),
       }));      
-      setRows((current) => reset ? nextRows : [...current, ...nextRows]);
-      setHasMore(nextRows.length === PAGE_SIZE);
+      setRows((current) => deduplicateRows(reset ? nextRows : [...current, ...nextRows]));
+      setHasMore((data || []).length === PAGE_SIZE);
     } catch (error) {
       if (requestId !== requestIdRef.current) return;      
       toast.error(error instanceof Error ? error.message : 'Unable to load the timesheet summary.');
@@ -659,7 +677,8 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
         offset += PAGE_SIZE;
       } while (pageRows.length === PAGE_SIZE);
 
-      setRows(allRows);
+      fetchedRowsCountRef.current = offset;
+      setRows(deduplicateRows(allRows));
       setHasMore(false);
     } catch (error) {
       if (requestId !== requestIdRef.current) return;
@@ -1319,7 +1338,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
         <div className="mb-3 flex items-center gap-2"><FileBarChart2 className="h-5 w-5 text-teal-700" /><div><h1 className="text-lg font-semibold text-slate-800">Employee Timesheet Summary{selectedEmployeeLabel && <span className="ml-2 font-medium text-teal-700">{selectedEmployeeLabel}</span>}</h1><p className="text-xs text-slate-500">Date: DD-MM-YYYY | Time and hours: HH:MM</p></div></div>
         {loading && !rows.length ? <div className="flex h-40 items-center justify-center gap-2 text-sm text-slate-400"><Loader2 className="h-4 w-4 animate-spin" />Loading report...</div> : <>
           <div className="overflow-auto rounded-lg border border-slate-200"><table className="w-full min-w-[1100px] border-collapse text-xs"><thead className="sticky top-0 z-10 bg-slate-800 text-left text-[10px] uppercase tracking-wide text-white"><tr>{columns.filter(({ key }) => visibleColumns[key]).map(({ key, label }) => <th key={key} className={`whitespace-nowrap px-3 py-1.5 font-medium print-col-${key} print-rotated-header ${leftAlignedColumns.has(key) ? 'text-left print-align-left' : ''}`}><button type="button" onClick={() => toggleSort(key)} disabled={key === 'serialNumber'} className="inline-flex items-center gap-1 disabled:cursor-default">{label}{sortIcon(key)}</button></th>)}</tr></thead><tbody>{filteredRows.length ? <>{filteredRows.map((row, index) => <tr key={`${row.emp_id}-${row.date}-${index}`} className="border-t border-slate-100 even:bg-slate-50/60 hover:bg-teal-50/40">{columns.filter(({ key }) => visibleColumns[key]).map(({ key }) => <td key={key} className={`px-3 py-1 print-col-${key} ${leftAlignedColumns.has(key) ? 'text-left print-align-left' : ''} ${key === 'name' ? 'max-w-[180px] whitespace-normal break-words font-medium text-slate-700' : ''} ${key === 'remarks' ? 'max-w-[240px] whitespace-normal break-words' : ''} ${key.startsWith('display') ? 'tabular-nums' : ''}`}>{columnValue(row, key, index + 1)}</td>)}</tr>)}{Array.from({ length: printPaddingCount }, (_, index) => <tr key={`print-padding-${index}`} className="print-only-row"><td colSpan={columns.filter(({ key }) => visibleColumns[key]).length} /></tr>)}<tr className="report-total-row border-t border-slate-300"><>{columns.filter(({ key }) => visibleColumns[key]).map(({ key }) => <td key={key} className={`px-3 py-1 print-col-${key} ${leftAlignedColumns.has(key) ? 'text-left print-align-left' : ''} ${key.startsWith('display') ? 'tabular-nums' : ''}`}>{totalRowValue(totals, key)}</td>)}</></tr></> : <tr><td colSpan={columns.filter(({ key }) => visibleColumns[key]).length} className="px-3 py-12 text-center text-slate-400">No records found</td></tr>}</tbody></table></div>
-          {hasMore && <div className="flex justify-center gap-2 py-3"><button type="button" onClick={() => void fetchRows(false, rows.length)} disabled={loading || loadingAll} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">{loading && !loadingAll && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Load 100 more</button><button type="button" onClick={() => void loadAllRows()} disabled={!dateFilter && !monthFilter || loading || loadingAll} title={!dateFilter && !monthFilter ? 'Select a day or month to load the full report' : 'Load full report'} className="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-xs font-medium text-white hover:bg-teal-600 disabled:cursor-not-allowed disabled:opacity-50">{loadingAll && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Load full report</button></div>}
+          {hasMore && <div className="flex justify-center gap-2 py-3"><button type="button" onClick={() => void fetchRows(false, fetchedRowsCountRef.current)} disabled={loading || loadingAll} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">{loading && !loadingAll && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Load 100 more</button><button type="button" onClick={() => void loadAllRows()} disabled={!dateFilter && !monthFilter || loading || loadingAll} title={!dateFilter && !monthFilter ? 'Select a day or month to load the full report' : 'Load full report'} className="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-xs font-medium text-white hover:bg-teal-600 disabled:cursor-not-allowed disabled:opacity-50">{loadingAll && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Load full report</button></div>}
         </>}
         {selectedEmployeeLabel && <div className="report-print-footer hidden text-xs font-medium text-slate-600">{selectedEmployeeLabel}</div>}
       </div>
