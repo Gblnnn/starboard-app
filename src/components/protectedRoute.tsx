@@ -8,11 +8,18 @@ const CLEARANCE_ROUTES = {
   "/vale-records": ["All", "Vale"],
 };
 
+const USER_ALLOWED_ROUTES = [
+  "/index", "/tasks", "/records", "/record-list", "/vale-records", "/profile",
+  "/phonebook", "/qr-code-generator", "/offer-letters", "/new-hire", "/fuel-log",
+  "/asset-master", "/projects", "/attendance",
+];
+
 // Define system-role-restricted routes
 const ROLE_RESTRICTED_ROUTES = {
   admin: ["*"], // Admins can access all routes
   site_admin: ["/site-admin-workers", "/index", "/tasks", "/phonebook", "/profile", "/timetaag", "/attendance"],
-  user: ["/index", "/tasks", "/records", "/record-list", "/vale-records", "/profile", "/phonebook", "/qr-code-generator", "/offer-letters", "/new-hire", "/fuel-log", "/asset-master", "/projects", "/attendance"], // Regular users can access records master
+  user: USER_ALLOWED_ROUTES, // Regular users can access records master
+  management: USER_ALLOWED_ROUTES,
   profile: ["/profile", "/records", "/phonebook", "/attendance"] // Basic profile access
 };
 
