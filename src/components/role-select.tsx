@@ -9,6 +9,7 @@ interface Props {
 const ROLE_OPTIONS = [
   { value: 'profile', label: 'Profile' },
   { value: 'admin', label: 'Admin' },
+  { value: 'management', label: 'Management' },
   { value: 'site_admin', label: 'Site Admin' },
   { value: 'user', label: 'User' }
 ];
