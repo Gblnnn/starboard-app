@@ -14,6 +14,8 @@ interface Props {
   fontSize?: string;
   editModeLoading?: boolean;
   fixed?: boolean;
+  top?: number | string;
+  left?: number | string;
   blurBG?: boolean;
   fontFamily?: string;
   shadow?:boolean;
@@ -35,6 +37,8 @@ export default function Back(props: Props) {
         justifyContent: "space-between",
         padding: props.fixed ? "1.25rem" : " ",
         position: props.fixed ? "fixed" : "inherit",
+        top: props.top,
+        left: props.left,
         width: "100%",
         background: props.blurBG ? "rgba(100 100 100/ 1%)" : "none",
         WebkitBackdropFilter: props.blurBG ? "blur(16px)" : "",
