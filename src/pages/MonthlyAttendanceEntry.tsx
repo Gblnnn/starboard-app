@@ -392,8 +392,8 @@ export default function MonthlyAttendanceEntry() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50">
-      <Back fixed blurBG title="Monthly Attendance Entry" icon={<CalendarDays size={20} />} />
+    <div className="min-h-screen bg-slate-50">
+      <Back fixed top={0} left={0} blurBG title="Monthly Attendance Entry" icon={<CalendarDays size={20} />} />
       <main className="mx-auto w-full max-w-[1600px] px-4 pb-8 pt-20">
         <section className="mb-5 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="grid gap-4 md:grid-cols-4">
@@ -468,7 +468,10 @@ export default function MonthlyAttendanceEntry() {
 
         {hasLoaded && (
           <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
+            <div
+              className="border-b border-slate-200 px-4 py-3"
+              style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}
+            >
               <div>
                 <h2 className="font-semibold text-slate-900">Daily attendance</h2>
                 <p className="text-xs text-slate-500">
