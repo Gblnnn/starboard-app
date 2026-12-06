@@ -68,6 +68,7 @@ const Offboarding = lazy(() => import("./pages/offboarding"));
 const DocumentEditor = lazy(() => import("./pages/document-editor"));
 const EmployeeTimesheetSummaryReport = lazy(() => import("./pages/EmployeeTimesheetSummaryReport"));
 const TimesheetEdit = lazy(() => import("./pages/TimesheetEdit"));
+const MonthlyAttendanceEntry = lazy(() => import("./pages/MonthlyAttendanceEntry"));
 const ProjectTimingBreak = lazy(() => import("./pages/ProjectTimingBreak"));
 const ShiftManagement = lazy(() => import("./pages/shift-management"));
 
@@ -215,6 +216,7 @@ export default function App() {
             <Route path="/transfer-requests" element={<TransferRequests />} />
             <Route path="/tickets" element={<Tickets />} />
             <Route path="/attendance" element={<AttendanceDashboard />} />
+            <Route path="/attendance/monthly-entry" element={<AdminOnlyRoute><MonthlyAttendanceEntry /></AdminOnlyRoute>} />
             {/* Hourly Time Management */}
             <Route path="/hourly-tm" element={<HourlyTM />} />
             <Route path="/hourly-time-management" element={<Navigate to="/hourly-tm" replace />} />
