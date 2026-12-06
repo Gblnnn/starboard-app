@@ -108,6 +108,16 @@ const formatDate = (date: string) =>
 
 const isValidTime = (value: string) => !value || /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 
+const calculateTotalHours = (punchIn: string, punchOut: string) => {
+  if (!punchIn || !punchOut) return '—';
+  const [inHours, inMinutes] = punchIn.split(':').map(Number);
+  const [outHours, outMinutes] = punchOut.split(':').map(Number);
+  let minutes = outHours * 60 + outMinutes - (inHours * 60 + inMinutes);
+  if (minutes < 0) minutes += 24 * 60;
+  minutes = Math.max(0, minutes - 60);
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+};
+
 const getRemarkValue = (remarks: string) =>
   REMARK_OPTIONS.includes(remarks) ? remarks : remarks ? 'CUSTOM' : 'NONE';
 
@@ -484,6 +494,7 @@ export default function MonthlyAttendanceEntry() {
                     <th className="px-3 py-3">Status</th>
                     <th className="px-3 py-3">Punch in</th>
                     <th className="px-3 py-3">Punch out</th>
+                    <th className="px-3 py-3">Total hours</th>
                     <th className="px-3 py-3">OT hours</th>
                     <th className="min-w-56 px-3 py-3">Project</th>
                     <th className="min-w-56 px-3 py-3">Remarks</th>
@@ -543,6 +554,9 @@ export default function MonthlyAttendanceEntry() {
                             className="h-9 rounded-md border border-slate-300 px-2"
                           />
                         </td>
+                        <td className="px-3 py-3 text-center font-medium text-slate-700">
+                          {calculateTotalHours(entry.punch_in, entry.punch_out)}
+                        </td>
                         <td className="px-3 py-3">
                           <input
                             type="time"
@@ -569,8 +583,15 @@ export default function MonthlyAttendanceEntry() {
                             disabled={selectedEmployee?.emp_type === 'staff'}
                             onChange={(event) => {
                               const overtime = event.target.value;
+                              const project = projects.find((item) => item.project_code === entry.project_code) ?? selectedProject;
                               updateEntry(entry.date, {
                                 overtime,
+                                ...(Number(overtime) > 0 && !entry.punch_in && !entry.punch_out
+                                  ? {
+                                      punch_in: toProjectTime(project?.project_in_time ?? null) || '08:00',
+                                      punch_out: toProjectTime(project?.project_out_time ?? null) || '17:00',
+                                    }
+                                  : {}),
                                 status: Number(overtime) > 0
                                   ? 'present with OT'
                                   : entry.punch_in || entry.punch_out ? 'present' : entry.status,
