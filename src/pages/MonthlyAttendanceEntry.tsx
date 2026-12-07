@@ -90,6 +90,13 @@ const datesBetween = (from: string, to: string): string[] => {
   return dates;
 };
 
+const toDateKey = (value: string): string => {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(parsed);
+};
+
 const extractTime = (value: string | null | undefined): string => {
   if (!value) return '';
   const parsed = new Date(value);
@@ -265,7 +272,7 @@ export default function MonthlyAttendanceEntry() {
       if (punchError) throw punchError;
 
       const savedByDate = new Map(
-        ((timesheetData ?? []) as SavedTimesheet[]).map((row) => [row.date, row]),
+        ((timesheetData ?? []) as SavedTimesheet[]).map((row) => [toDateKey(row.date), row]),
       );
       const punchesByDate = new Map<string, Punch[]>();
       ((punchData ?? []) as Punch[]).forEach((punch) => {
