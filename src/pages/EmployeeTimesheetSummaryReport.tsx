@@ -1466,12 +1466,12 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
         </div>
       </div>}
       {monthlyReportViewRows && <div className="report-no-print fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-3 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="monthly-report-view-title">
-        <section className="flex h-[92vh] w-full max-w-[96vw] flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
+        <section className="flex h-[92vh] w-full min-w-0 max-w-[96vw] flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
           <header className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-3">
             <h2 id="monthly-report-view-title" className="text-base font-semibold text-slate-900">Monthly Timesheet Report</h2>
             <button type="button" onClick={() => setMonthlyReportViewRows(null)} className="rounded-md border border-slate-200 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50">Close</button>
           </header>
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-4">
+          <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden p-4">
             <div className="mb-4 shrink-0 space-y-1 text-sm text-slate-700">
               {monthlyReportViewRows.slice(0, 4).map((row, index) => <p key={`monthly-report-meta-${index}`} className={index === 0 ? 'text-lg font-bold text-slate-900' : ''}>{String(row[0] ?? '')}</p>)}
             </div>
