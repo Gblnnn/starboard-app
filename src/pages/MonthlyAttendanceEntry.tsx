@@ -70,17 +70,24 @@ const REMARK_OPTIONS = [
   'Holiday',
 ];
 
-const monthNow = () => {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+const todayISO = () =>
+  new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' });
+
+const lastDateOfMonth = (date: string) => {
+  const [year, month] = date.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return `${date.slice(0, 7)}-${String(lastDay).padStart(2, '0')}`;
 };
 
-const monthDates = (month: string): string[] => {
-  const [year, monthNumber] = month.split('-').map(Number);
-  const count = new Date(year, monthNumber, 0).getDate();
-  return Array.from({ length: count }, (_, day) =>
-    `${month}-${String(day + 1).padStart(2, '0')}`,
-  );
+const datesBetween = (from: string, to: string): string[] => {
+  const dates: string[] = [];
+  const current = new Date(`${from}T00:00:00Z`);
+  const end = new Date(`${to}T00:00:00Z`);
+  while (current <= end) {
+    dates.push(current.toISOString().slice(0, 10));
+    current.setUTCDate(current.getUTCDate() + 1);
+  }
+  return dates;
 };
 
 const extractTime = (value: string | null | undefined): string => {
@@ -131,7 +138,10 @@ export default function MonthlyAttendanceEntry() {
   const { userData } = useAuth();
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
-  const [month, setMonth] = useState(monthNow());
+  const [dateRange, setDateRange] = useState(() => {
+    const today = todayISO();
+    return { from: `${today.slice(0, 7)}-01`, to: today };
+  });
   const [employeeCode, setEmployeeCode] = useState('');
   const [defaultProjectCode, setDefaultProjectCode] = useState('');
   const [entries, setEntries] = useState<DayEntry[]>([]);
@@ -139,6 +149,10 @@ export default function MonthlyAttendanceEntry() {
   const [loadingOptions, setLoadingOptions] = useState(true);
   const [loadingMonth, setLoadingMonth] = useState(false);
   const [saving, setSaving] = useState(false);
+  const today = todayISO();
+  const maxToDate = dateRange.from
+    ? [lastDateOfMonth(dateRange.from), today].sort()[0]
+    : today;
 
   const selectedEmployee = useMemo(
     () => employees.find((employee) => employee.device_user_id === employeeCode),
@@ -210,13 +224,23 @@ export default function MonthlyAttendanceEntry() {
   };
 
   const loadMonth = async () => {
-    if (!employeeCode || !month || !defaultProjectCode) {
-      toast.error('Select a month, employee, and project first.');
+    const currentToday = todayISO();
+    if (!employeeCode || !dateRange.from || !dateRange.to || !defaultProjectCode) {
+      toast.error('Select a date range, employee, and project first.');
       return;
     }
-    const dates = monthDates(month);
-    const firstDate = dates[0];
-    const lastDate = dates[dates.length - 1];
+    if (
+      dateRange.from > dateRange.to ||
+      dateRange.from.slice(0, 7) !== dateRange.to.slice(0, 7) ||
+      dateRange.from > currentToday ||
+      dateRange.to > currentToday
+    ) {
+      toast.error('Choose a valid date range within one month and not after today.');
+      return;
+    }
+    const dates = datesBetween(dateRange.from, dateRange.to);
+    const firstDate = dateRange.from;
+    const lastDate = dateRange.to;
     setLoadingMonth(true);
     try {
       const [
@@ -342,7 +366,7 @@ export default function MonthlyAttendanceEntry() {
 
   const saveMonth = async () => {
     if (!entries.length || !selectedEmployee) {
-      toast.error('Load an employee month before saving.');
+      toast.error('Load an employee date range before saving.');
       return;
     }
     const validationError = validateEntries();
@@ -388,7 +412,9 @@ export default function MonthlyAttendanceEntry() {
           throw new Error(`${entry.date}: ${result.error.message}`);
         }
       }
-      toast.success(`Saved attendance for ${selectedEmployee.name} for ${month}.`);
+      toast.success(
+        `Saved attendance for ${selectedEmployee.name} from ${dateRange.from} to ${dateRange.to}.`,
+      );
       await loadMonth();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Unable to save monthly attendance.');
@@ -402,17 +428,59 @@ export default function MonthlyAttendanceEntry() {
       <Back fixed top={0} left={0} blurBG title="Monthly Attendance Entry" icon={<CalendarDays size={20} />} />
       <main className="mx-auto w-full max-w-[1600px] px-4 pb-8 pt-20">
         <section className="mb-5 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="grid gap-4 md:grid-cols-4">
+          <div className="grid gap-4 md:grid-cols-5">
             <label className="text-sm font-medium text-slate-700">
-              Month
+              From date
               <input
-                type="month"
-                value={month}
+                type="date"
+                value={dateRange.from}
+                max={today}
                 onChange={(event) => {
-                  setMonth(event.target.value);
+                  const from = event.target.value;
+                  if (!from) {
+                    setDateRange({ from: '', to: '' });
+                    setHasLoaded(false);
+                    return;
+                  }
+                  if (from > today) return;
+                  const rangeEnd = [lastDateOfMonth(from), today].sort()[0];
+                  setDateRange((current) => {
+                    const candidateTo =
+                      current.to.slice(0, 7) === from.slice(0, 7)
+                        ? current.to
+                        : rangeEnd;
+                    return {
+                      from,
+                      to: candidateTo < from
+                        ? from
+                        : candidateTo > rangeEnd ? rangeEnd : candidateTo,
+                    };
+                  });
                   setHasLoaded(false);
                 }}
                 className="mt-1 block h-10 w-full rounded-md border border-slate-300 bg-white px-3"
+              />
+            </label>
+            <label className="text-sm font-medium text-slate-700">
+              To date
+              <input
+                type="date"
+                value={dateRange.to}
+                min={dateRange.from || undefined}
+                max={maxToDate}
+                disabled={!dateRange.from}
+                onChange={(event) => {
+                  const to = event.target.value;
+                  if (
+                    to &&
+                    (to < dateRange.from ||
+                      to > maxToDate ||
+                      to.slice(0, 7) !== dateRange.from.slice(0, 7))
+                  ) return;
+                  setDateRange((current) => ({ ...current, to }));
+                  setHasLoaded(false);
+                }}
+                className="mt-1 block h-10 w-full rounded-md border border-slate-300 bg-white px-3 disabled:bg-slate-100"
               />
             </label>
             <label className="text-sm font-medium text-slate-700">
@@ -461,7 +529,7 @@ export default function MonthlyAttendanceEntry() {
                 className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-slate-900 px-4 text-sm font-semibold text-white disabled:opacity-50"
               >
                 {loadingMonth ? <Loader2 size={16} className="animate-spin" /> : <CalendarDays size={16} />}
-                Load month
+                Load dates
               </button>
             </div>
           </div>
@@ -491,7 +559,7 @@ export default function MonthlyAttendanceEntry() {
                 className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-emerald-700 px-4 text-sm font-semibold text-white disabled:opacity-50"
               >
                 {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-                {saving ? 'Saving…' : 'Save month'}
+                {saving ? 'Saving…' : 'Save dates'}
               </button>
             </div>
             <div className="max-h-[calc(100vh-250px)] overflow-auto">
