@@ -401,13 +401,9 @@ export default function MonthlyAttendanceEntry() {
           last_updated: new Date().toISOString(),
         };
 
-        const result = entry.saved
-          ? await supabase
-              .from('timesheet')
-              .update(payload)
-              .eq('employee_code', employeeCode)
-              .eq('date', entry.date)
-          : await supabase.from('timesheet').insert([payload]);
+        const result = await supabase
+          .from('timesheet')
+          .upsert(payload, { onConflict: 'employee_code,date' });
         if (result.error) {
           throw new Error(`${entry.date}: ${result.error.message}`);
         }
