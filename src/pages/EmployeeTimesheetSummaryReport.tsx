@@ -3,7 +3,7 @@ import { useAuth } from '@/components/AuthProvider';
 import { DatePicker } from '@/components/date-picker';
 import { supabase } from '@/lib/supabase';
 import { format } from 'date-fns';
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, Download, FileBarChart2, Loader2, Printer, RefreshCw, Search, Settings2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, Download, Eye, FileBarChart2, Loader2, Printer, RefreshCw, Search, Settings2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -337,6 +337,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
   const [hasMore, setHasMore] = useState(true);
   const [loadingAll, setLoadingAll] = useState(false);  
   const [monthlyPrintOpen, setMonthlyPrintOpen] = useState(false);
+  const [monthlyReportOpen, setMonthlyReportOpen] = useState(false);
   const [monthlyPrintCompany, setMonthlyPrintCompany] = useState('');
   const [monthlyPrintProject, setMonthlyPrintProject] = useState('');
   const [monthlyPrintEmployeeId, setMonthlyPrintEmployeeId] = useState('ALL');
@@ -348,6 +349,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
   const [monthlyPrintProjectEmployeeIds, setMonthlyPrintProjectEmployeeIds] = useState<string[]>([]);
   const [monthlyPrintEmployeesLoading, setMonthlyPrintEmployeesLoading] = useState(false);
   const [monthlyPrintData, setMonthlyPrintData] = useState<{ month: string; sheets: Array<{ employee: EmployeeOption; rows: DisplayRow[] }> } | null>(null);
+  const [monthlyReportViewRows, setMonthlyReportViewRows] = useState<(string | number)[][] | null>(null);
   const [assignedPrintProjects, setAssignedPrintProjects] = useState<MonthlyPrintProjectOption[]>([]);
   const [assignedPrintProjectsLoading, setAssignedPrintProjectsLoading] = useState(false);
   const [assignedPrintProject, setAssignedPrintProject] = useState('');
@@ -464,7 +466,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
   }, [assignedPrintProject, timesheetPrintMode]);
 
   useEffect(() => {
-    if (!monthlyPrintOpen) return;
+    if (!monthlyPrintOpen && !monthlyReportOpen) return;
     let cancelled = false;
     const loadMonthlyPrintOptions = async () => {
       setMonthlyPrintOptionsLoading(true);
@@ -500,12 +502,12 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
     };
     void loadMonthlyPrintOptions();
     return () => { cancelled = true; };
-  }, [monthlyPrintOpen]);
+  }, [monthlyPrintOpen, monthlyReportOpen]);
 
   useEffect(() => {
     setMonthlyPrintProjectEmployeeIds([]);
     setMonthlyPrintEmployeesLoading(false);
-    if (!monthlyPrintOpen || !monthlyPrintProject) return;
+    if ((!monthlyPrintOpen && !monthlyReportOpen) || !monthlyPrintProject) return;
 
     let cancelled = false;
     const loadProjectEmployees = async () => {
@@ -539,7 +541,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
 
     void loadProjectEmployees();
     return () => { cancelled = true; };
-  }, [monthlyPrintOpen, monthlyPrintProject]);
+  }, [monthlyPrintOpen, monthlyPrintProject, monthlyReportOpen]);
 
   const canViewReport = useMemo(() => {
     if (userData?.role === 'admin' || userData?.role === 'site_admin') return true;
@@ -892,19 +894,20 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
     }
   };
 
-  const downloadMonthlyTimesheet = async () => {
-    setMonthlyPrintLoading(true);
-    try {
-      const sheets = await loadMonthlyPrintSheets();
-      const [year, month] = monthlyPrintMonth.split('-').map(Number);
-      const { data: holidayData, error: holidayError } = await supabase
-        .from('attendance_holidays')
-        .select('day')
-        .eq('year', year)
-        .eq('month', month);
-      if (holidayError) throw holidayError;
+  const loadMonthlyTimesheetReportRows = async () => {
+    const sheets = await loadMonthlyPrintSheets();
+    const [year, month] = monthlyPrintMonth.split('-').map(Number);
+    const { data: holidayData, error: holidayError } = await supabase
+      .from('attendance_holidays')
+      .select('day')
+      .eq('year', year)
+      .eq('month', month);
+    if (holidayError) throw holidayError;
 
-      const reportRows = buildMonthlyTimesheetReportRows({
+    return {
+      year,
+      month,
+      reportRows: buildMonthlyTimesheetReportRows({
         month: monthlyPrintMonth,
         project: monthlyPrintProjects.find((project) => project.code === monthlyPrintProject)?.code || '',
         company: monthlyPrintCompany,
@@ -917,7 +920,27 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
         holidays: (holidayData ?? []) as Array<{ day: number }>,
         today: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' }),
         generatedAt: new Date(),
-      });
+      }),
+    };
+  };
+
+  const viewMonthlyTimesheet = async () => {
+    setMonthlyPrintLoading(true);
+    try {
+      const { reportRows } = await loadMonthlyTimesheetReportRows();
+      setMonthlyReportViewRows(reportRows);
+      setMonthlyReportOpen(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to load the monthly timesheet report.');
+    } finally {
+      setMonthlyPrintLoading(false);
+    }
+  };
+
+  const downloadMonthlyTimesheet = async () => {
+    setMonthlyPrintLoading(true);
+    try {
+      const { reportRows, year, month } = await loadMonthlyTimesheetReportRows();
       const workbook = XLSX.utils.book_new();
       const worksheet = XLSX.utils.aoa_to_sheet(reportRows);
       const monthDays = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -1355,8 +1378,8 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
         <div className="flex items-center gap-2">
           <button onClick={() => void fetchRows()} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50" title="Refresh report"><RefreshCw className="h-3.5 w-3.5" />Refresh</button>
           <button onClick={() => window.print()} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"><Printer className="h-3.5 w-3.5" />Print</button>
-          <button onClick={() => setMonthlyPrintOpen(true)} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-teal-200 bg-white px-3 text-xs font-medium text-teal-700 hover:bg-teal-50"><FileBarChart2 className="h-3.5 w-3.5" />Monthly Report</button>
-          <button onClick={() => setMonthlyPrintOpen(true)} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"><Printer className="h-3.5 w-3.5" />Timesheet Print</button>
+          <button onClick={() => { setMonthlyPrintOpen(false); setMonthlyReportOpen(true); }} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-teal-200 bg-white px-3 text-xs font-medium text-teal-700 hover:bg-teal-50"><FileBarChart2 className="h-3.5 w-3.5" />Monthly Report</button>
+          <button onClick={() => { setMonthlyReportOpen(false); setMonthlyPrintOpen(true); }} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"><Printer className="h-3.5 w-3.5" />Timesheet Print</button>
           <button onClick={downloadExcel} disabled={loading || !filteredRows.length} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-medium text-white hover:bg-slate-700 disabled:opacity-40"><Download className="h-3.5 w-3.5" />Excel</button>
           <button onClick={() => void downloadPdf()} disabled={loading || !filteredRows.length || exportingPdf} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-teal-700 px-3 text-xs font-medium text-white hover:bg-teal-600 disabled:opacity-40">{exportingPdf ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}PDF</button>
         </div>
@@ -1404,16 +1427,43 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
         </>}
         {selectedEmployeeLabel && <div className="report-print-footer hidden text-xs font-medium text-slate-600">{selectedEmployeeLabel}</div>}
       </div>
-      {monthlyPrintOpen && <div className="report-no-print fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" role="dialog" aria-modal="true" aria-labelledby="monthly-print-title">
+      {(monthlyPrintOpen || monthlyReportOpen) && <div className="report-no-print fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" role="dialog" aria-modal="true" aria-labelledby="monthly-print-title">
         <div className="w-full max-w-md rounded-lg bg-white p-5 shadow-xl">
-          <div className="mb-4 flex items-center justify-between"><h2 id="monthly-print-title" className="text-base font-semibold text-slate-900">Monthly timesheet report</h2><button type="button" onClick={() => setMonthlyPrintOpen(false)} aria-label="Close" className="rounded p-1 text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" /></button></div>
-          <p className="mb-3 text-xs text-slate-500">Project filters the employee list; daily attendance includes work on all projects.</p>
+          <div className="mb-4 flex items-center justify-between"><h2 id="monthly-print-title" className="text-base font-semibold text-slate-900">{monthlyReportOpen ? 'Monthly Report Parameters' : 'Print Employee Timesheet'}</h2><button type="button" onClick={() => { setMonthlyPrintOpen(false); setMonthlyReportOpen(false); }} aria-label="Close" className="rounded p-1 text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" /></button></div>
+          <p className="mb-3 text-xs text-slate-500">{monthlyReportOpen ? 'Project filters the employee list; report attendance includes work on all projects.' : 'Select the company, project, month, and employee for the timesheet printout.'}</p>
           <label className="mb-3 block text-xs font-medium text-slate-700">Company<select value={monthlyPrintCompany} disabled={monthlyPrintOptionsLoading} onChange={(event) => { setMonthlyPrintCompany(event.target.value); setMonthlyPrintEmployeeId('ALL'); }} className="mt-1 h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm disabled:bg-slate-100"><option value="">All companies</option>{monthlyPrintCompanies.map((company) => <option key={company.code || company.name} value={company.name}>{company.name}{company.code ? ` [${company.code}]` : ''}</option>)}</select></label>
           <label className="mb-3 block text-xs font-medium text-slate-700">Project<select value={monthlyPrintProject} disabled={monthlyPrintOptionsLoading} onChange={(event) => { setMonthlyPrintProject(event.target.value); setMonthlyPrintEmployeeId('ALL'); }} className="mt-1 h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm disabled:bg-slate-100"><option value="">All projects</option>{monthlyPrintProjects.map((project) => <option key={project.code} value={project.code}>{project.code}{project.name ? ` - ${project.name}` : ''}</option>)}</select></label>
           <label className="mb-3 block text-xs font-medium text-slate-700">Month<input type="month" value={monthlyPrintMonth} onChange={(event) => setMonthlyPrintMonth(event.target.value)} className="mt-1 h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm" /></label>
           <div className="mb-3 text-xs font-medium text-slate-700"><span>Employee</span><SearchableEmployeeSelect className="mt-1" employees={monthlyPrintEmployeeOptions.filter((employee) => employee.empId)} value={monthlyPrintEmployeeId} onChange={setMonthlyPrintEmployeeId} disabled={monthlyPrintEmployeesLoading || monthlyPrintOptionsLoading} /></div>
-          <div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => setMonthlyPrintOpen(false)} className="h-9 rounded-md border border-slate-200 px-3 text-sm text-slate-700">Cancel</button><button type="button" onClick={() => void downloadMonthlyTimesheet()} disabled={!monthlyPrintMonth || monthlyPrintLoading || monthlyPrintEmployeesLoading || monthlyPrintOptionsLoading} className="inline-flex h-9 items-center gap-2 rounded-md bg-slate-900 px-3 text-sm font-medium text-white disabled:opacity-50"><Download className="h-4 w-4" />Excel</button><button type="button" onClick={() => void printEmployeeMonth()} disabled={!monthlyPrintMonth || monthlyPrintLoading || monthlyPrintEmployeesLoading || monthlyPrintOptionsLoading} className="inline-flex h-9 items-center gap-2 rounded-md bg-teal-700 px-3 text-sm font-medium text-white disabled:opacity-50">{monthlyPrintLoading && <Loader2 className="h-4 w-4 animate-spin" />}Print</button></div>
+          <div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => { setMonthlyPrintOpen(false); setMonthlyReportOpen(false); }} className="h-9 rounded-md border border-slate-200 px-3 text-sm text-slate-700">Cancel</button>{monthlyReportOpen ? <><button type="button" onClick={() => void viewMonthlyTimesheet()} disabled={!monthlyPrintMonth || monthlyPrintLoading || monthlyPrintEmployeesLoading || monthlyPrintOptionsLoading} className="inline-flex h-9 items-center gap-2 rounded-md border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 disabled:opacity-50">{monthlyPrintLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />}View</button><button type="button" onClick={() => void downloadMonthlyTimesheet()} disabled={!monthlyPrintMonth || monthlyPrintLoading || monthlyPrintEmployeesLoading || monthlyPrintOptionsLoading} className="inline-flex h-9 items-center gap-2 rounded-md bg-slate-900 px-3 text-sm font-medium text-white disabled:opacity-50"><Download className="h-4 w-4" />Excel</button></> : <button type="button" onClick={() => void printEmployeeMonth()} disabled={!monthlyPrintMonth || monthlyPrintLoading || monthlyPrintEmployeesLoading || monthlyPrintOptionsLoading} className="inline-flex h-9 items-center gap-2 rounded-md bg-teal-700 px-3 text-sm font-medium text-white disabled:opacity-50">{monthlyPrintLoading && <Loader2 className="h-4 w-4 animate-spin" />}Print</button>}</div>
         </div>
+      </div>}
+      {monthlyReportViewRows && <div className="report-no-print fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-3 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="monthly-report-view-title">
+        <section className="flex h-[92vh] w-full max-w-[96vw] flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
+          <header className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-3">
+            <h2 id="monthly-report-view-title" className="text-base font-semibold text-slate-900">Monthly Timesheet Report</h2>
+            <button type="button" onClick={() => setMonthlyReportViewRows(null)} className="rounded-md border border-slate-200 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50">Close</button>
+          </header>
+          <div className="min-h-0 flex-1 overflow-auto p-4">
+            <div className="mb-4 space-y-1 text-sm text-slate-700">
+              {monthlyReportViewRows.slice(0, 4).map((row, index) => <p key={`monthly-report-meta-${index}`} className={index === 0 ? 'text-lg font-bold text-slate-900' : ''}>{String(row[0] ?? '')}</p>)}
+            </div>
+            <div className="overflow-auto rounded-lg border border-slate-200">
+              <table className="min-w-max border-collapse text-xs">
+                <thead className="sticky top-0 z-10">
+                  {monthlyReportViewRows.slice(5, 7).map((row, rowIndex) => <tr key={`monthly-report-heading-${rowIndex}`} className={rowIndex === 0 ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'}>
+                    {row.map((value, columnIndex) => <th key={`monthly-report-heading-${rowIndex}-${columnIndex}`} className="whitespace-nowrap border border-slate-200 px-2 py-2 text-left font-semibold">{String(value ?? '')}</th>)}
+                  </tr>)}
+                </thead>
+                <tbody>
+                  {monthlyReportViewRows.slice(7).map((row, rowIndex) => <tr key={`monthly-report-row-${String(row[0])}-${rowIndex}`} className="even:bg-slate-50">
+                    {row.map((value, columnIndex) => <td key={`monthly-report-cell-${rowIndex}-${columnIndex}`} className={`whitespace-nowrap border border-slate-200 px-2 py-1.5 ${typeof value === 'number' ? 'text-right tabular-nums' : 'text-left'} ${columnIndex < 2 ? 'font-medium text-slate-800' : 'text-slate-700'}`}>{typeof value === 'number' && columnIndex < row.length - 3 ? value.toFixed(2) : String(value ?? '')}</td>)}
+                  </tr>)}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
       </div>}
       {monthlyPrintReport}
     </div>
