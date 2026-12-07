@@ -69,6 +69,21 @@ const dateLabel = (date: string): string => {
   }).format(new Date(Date.UTC(year, month - 1, day)));
 };
 
+const dateColumnLabel = (date: string): string => {
+  const [year, month, day] = date.split('-').map(Number);
+  return new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(year, month - 1, day))).replace(' ', '-');
+};
+
+const weekdayColumnLabel = (date: string): string =>
+  new Intl.DateTimeFormat('en-GB', {
+    weekday: 'short',
+    timeZone: 'UTC',
+  }).format(new Date(`${date}T00:00:00Z`));
+
 const isWeekend = (date: string, nationality: string | null): boolean => {
   const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
   return weekday === 5 || (weekday === 6 && nationality?.trim().toLowerCase() === 'omani');
@@ -101,7 +116,7 @@ export function buildMonthlyTimesheetReportRows(input: MonthlyTimesheetReportInp
   const headers = [
     'Employee ID',
     'Employee Name',
-    ...dates,
+    ...dates.map(dateColumnLabel),
     'Normal',
     'OT',
     'Total',
@@ -112,7 +127,7 @@ export function buildMonthlyTimesheetReportRows(input: MonthlyTimesheetReportInp
   const units = [
     '',
     '',
-    ...dates,
+    ...dates.map(weekdayColumnLabel),
     'Hours',
     'Hours',
     'Hours',
