@@ -9,6 +9,7 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
+import { buildMonthlyTimesheetReportRows } from './monthlyTimesheetReport';
 
 type SummaryRow = {
   company_name: string | null;
@@ -52,6 +53,7 @@ type EmployeeOption = {
   name: string;
   empId: string;
   company: string | null;
+  nationality: string | null;
 };
 
 type MonthlyPrintProjectOption = {
@@ -445,7 +447,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
             if (row.emp_id === null || row.emp_id === undefined) return;
             const empId = String(row.emp_id);
             if (!employees.has(empId)) {
-              employees.set(empId, { empId, name: row.name || empId, company: row.company_name });
+              employees.set(empId, { empId, name: row.name || empId, company: row.company_name, nationality: null });
             }
           });
           offset += PAGE_SIZE;
@@ -467,12 +469,14 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
     const loadMonthlyPrintOptions = async () => {
       setMonthlyPrintOptionsLoading(true);
       try {
-        const [projectsResult, companiesResult] = await Promise.all([
+        const [projectsResult, companiesResult, employeesResult] = await Promise.all([
           supabase.from('projects').select('project_code, project_name').eq('Active_YN', 'Yes').order('project_code'),
           supabase.from('company_master').select('alfa_code, company_name').order('company_name'),
+          supabase.from('employees').select('name, emp_id, company, nationality').not('name', 'is', null).order('name'),
         ]);
         if (projectsResult.error) throw projectsResult.error;
         if (companiesResult.error) throw companiesResult.error;
+        if (employeesResult.error) throw employeesResult.error;
         if (cancelled) return;
         setMonthlyPrintProjects((projectsResult.data || []).map((project) => ({
           code: String(project.project_code || ''),
@@ -482,6 +486,12 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
           code: String(company.alfa_code || ''),
           name: String(company.company_name || ''),
         })).filter((company) => company.name));
+        setEmployeeOptions((employeesResult.data || []).filter((employee) => employee.name).map((employee) => ({
+          name: employee.name as string,
+          empId: String(employee.emp_id || ''),
+          company: employee.company as string | null,
+          nationality: employee.nationality as string | null,
+        })).sort((left, right) => left.name.localeCompare(right.name)));
       } catch (error) {
         if (!cancelled) toast.error(error instanceof Error ? error.message : 'Unable to load project and company options.');
       } finally {
@@ -495,7 +505,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
   useEffect(() => {
     setMonthlyPrintProjectEmployeeIds([]);
     setMonthlyPrintEmployeesLoading(false);
-    if (!monthlyPrintOpen || (!monthlyPrintProject && !monthlyPrintCompany)) return;
+    if (!monthlyPrintOpen || !monthlyPrintProject) return;
 
     let cancelled = false;
     const loadProjectEmployees = async () => {
@@ -505,11 +515,12 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
         let pageRows: Array<{ emp_id: string | number | null }>;
         const employeeIds = new Set<string>();
         do {
-          let query = supabase
+          const query = supabase
             .from('v_employee_timesheet_summary')
-            .select('emp_id');
-          if (monthlyPrintProject) query = query.eq('project_code', monthlyPrintProject);
-          else if (monthlyPrintCompany) query = query.eq('company_name', monthlyPrintCompany);
+            .select('emp_id')
+            .eq('project_code', monthlyPrintProject)
+            .order('emp_id', { ascending: true })
+            .order('date', { ascending: true });
           const { data, error } = await query.range(offset, offset + PAGE_SIZE - 1);
           if (error) throw error;
           pageRows = (data || []) as Array<{ emp_id: string | number | null }>;
@@ -528,7 +539,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
 
     void loadProjectEmployees();
     return () => { cancelled = true; };
-  }, [monthlyPrintCompany, monthlyPrintOpen, monthlyPrintProject]);
+  }, [monthlyPrintOpen, monthlyPrintProject]);
 
   const canViewReport = useMemo(() => {
     if (userData?.role === 'admin' || userData?.role === 'site_admin') return true;
@@ -600,7 +611,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
 
       const { data: employeeData, error: employeeError } = await supabase
         .from('employees')
-        .select('name, emp_id, company')
+        .select('name, emp_id, company, nationality')
         .not('name', 'is', null)
         .order('name');
       if (employeeError) throw employeeError;
@@ -610,6 +621,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
           name: employee.name as string,
           empId: String(employee.emp_id || ''),
           company: employee.company as string | null,
+          nationality: employee.nationality as string | null,
         }));
 //      options.employees = employees;
       setEmployeeOptions(employees.sort((left, right) => left.name.localeCompare(right.name)));
@@ -789,9 +801,9 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
     ? `${selectedEmployee.name}${selectedEmployee.empId ? ` [${selectedEmployee.empId}]` : ''}${selectedEmployee.companyName ? ` [${selectedEmployee.companyName}]` : ''}`
     : '';
   const monthlyPrintEmployeeOptions = useMemo(
-    () => !monthlyPrintProject && !monthlyPrintCompany
-      ? employeeOptions
-      : employeeOptions.filter((employee) => monthlyPrintProjectEmployeeIds.includes(employee.empId)),
+    () => employeeOptions
+      .filter((employee) => !monthlyPrintCompany || employee.company === monthlyPrintCompany)
+      .filter((employee) => !monthlyPrintProject || monthlyPrintProjectEmployeeIds.includes(employee.empId)),
     [employeeOptions, monthlyPrintCompany, monthlyPrintProject, monthlyPrintProjectEmployeeIds],
   );
   const totals = reportTotals(filteredRows);
@@ -822,69 +834,117 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
     XLSX.writeFile(workbook, `employee_timesheet_summary_${format(new Date(), 'yyyyMMdd_HHmm')}.xlsx`);
   };
 
+  const loadMonthlyPrintSheets = async (): Promise<Array<{ employee: EmployeeOption; rows: DisplayRow[] }>> => {
+    if (!monthlyPrintMonth) throw new Error('Select a month.');
+    const selectedEmployees = monthlyPrintEmployeeOptions
+      .filter((employee) => employee.empId)
+      .filter((employee) => monthlyPrintEmployeeId === 'ALL' || employee.empId === monthlyPrintEmployeeId);
+    if (!selectedEmployees.length) throw new Error('No employees match the selected filters.');
+
+    const [year, month] = monthlyPrintMonth.split('-').map(Number);
+    const startDate = `${monthlyPrintMonth}-01`;
+    const endDate = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
+    const employeeIds = selectedEmployees.map((employee) => employee.empId);
+    let offset = 0;
+    const monthRows: DisplayRow[] = [];
+    let pageRows: SummaryRow[];
+    do {
+      const { data, error } = await supabase
+        .from('v_employee_timesheet_summary')
+        .select('*')
+        .gte('date', `${startDate}T00:00:00Z`)
+        .lt('date', `${endDate}T00:00:00Z`)
+        .in('emp_id', employeeIds)
+        .order('emp_id', { ascending: true })
+        .order('date', { ascending: true })
+        .range(offset, offset + PAGE_SIZE - 1);
+      if (error) throw error;
+      pageRows = (data || []) as SummaryRow[];
+      monthRows.push(...pageRows.map(toDisplayRow));
+      offset += PAGE_SIZE;
+    } while (pageRows.length === PAGE_SIZE);
+
+    const rowsByEmployee = new Map<string, DisplayRow[]>();
+    monthRows.forEach((row) => {
+      if (row.emp_id === null || row.emp_id === undefined) return;
+      const empId = String(row.emp_id);
+      rowsByEmployee.set(empId, [...(rowsByEmployee.get(empId) ?? []), row]);
+    });
+
+    return selectedEmployees
+      .map((employee) => ({
+        employee,
+        rows: deduplicateRows(rowsByEmployee.get(employee.empId) ?? []),
+      }))
+      .sort((left, right) => left.employee.name.localeCompare(right.employee.name));
+  };
+
   const printEmployeeMonth = async () => {
-    if (!monthlyPrintMonth) {
-      toast.error('Select a month to print.');
-      return;
-    }
     setMonthlyPrintLoading(true);
     try {
-      const [year, month] = monthlyPrintMonth.split('-').map(Number);
-      const startDate = `${monthlyPrintMonth}-01`;
-      const endDate = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
-      let offset = 0;
-      const monthRows: DisplayRow[] = [];
-      let pageRows: SummaryRow[];
-      do {
-        let query = supabase
-          .from('v_employee_timesheet_summary')
-          .select('*')
-          .gte('date', `${startDate}T00:00:00Z`)
-          .lt('date', `${endDate}T00:00:00Z`);
-        if (monthlyPrintProject) query = query.eq('project_code', monthlyPrintProject);
-        else if (monthlyPrintCompany) query = query.eq('company_name', monthlyPrintCompany);
-        if (monthlyPrintEmployeeId !== 'ALL') query = query.eq('emp_id', monthlyPrintEmployeeId);
-        const { data, error } = await query
-          .order('emp_id', { ascending: true })
-          .order('date', { ascending: true })
-          .range(offset, offset + PAGE_SIZE - 1);
-        if (error) throw error;
-        pageRows = (data || []) as SummaryRow[];
-        monthRows.push(...pageRows.map(toDisplayRow));
-        offset += PAGE_SIZE;
-      } while (pageRows.length === PAGE_SIZE);
-      if (!monthRows.length) {
-        toast.error('No timesheet records were found for the selected project, employee, and month.');
-        return;
-      }
-      const rowsByEmployee = new Map<string, DisplayRow[]>();
-      monthRows.forEach((row) => {
-        if (row.emp_id === null || row.emp_id === undefined) return;
-        const empId = String(row.emp_id);
-        const employeeRows = rowsByEmployee.get(empId) || [];
-        employeeRows.push(row);
-        rowsByEmployee.set(empId, employeeRows);
-      });
-      const sheets = Array.from(rowsByEmployee, ([empId, employeeRows]) => {
-        const option = employeeOptions.find((employee) => employee.empId === empId);
-        const firstRow = employeeRows[0];
-        return {
-          employee: option || {
-            name: firstRow.name || empId,
-            empId,
-            company: firstRow.company_name,
-          },
-          rows: employeeRows,
-        };
-      }).sort((left, right) => left.employee.name.localeCompare(right.employee.name));
-      if (!sheets.length) {
-        toast.error('No employee timesheets were found for the selected month.');
-        return;
-      }
+      const sheets = await loadMonthlyPrintSheets();
       setMonthlyPrintData({ month: monthlyPrintMonth, sheets });
       setMonthlyPrintOpen(false);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Unable to load the employee timesheet.');
+    } finally {
+      setMonthlyPrintLoading(false);
+    }
+  };
+
+  const downloadMonthlyTimesheet = async () => {
+    setMonthlyPrintLoading(true);
+    try {
+      const sheets = await loadMonthlyPrintSheets();
+      const [year, month] = monthlyPrintMonth.split('-').map(Number);
+      const { data: holidayData, error: holidayError } = await supabase
+        .from('attendance_holidays')
+        .select('day')
+        .eq('year', year)
+        .eq('month', month);
+      if (holidayError) throw holidayError;
+
+      const reportRows = buildMonthlyTimesheetReportRows({
+        month: monthlyPrintMonth,
+        project: monthlyPrintProjects.find((project) => project.code === monthlyPrintProject)?.code || '',
+        company: monthlyPrintCompany,
+        employees: sheets.map(({ employee }) => ({
+          empId: employee.empId,
+          name: employee.name,
+          nationality: employee.nationality,
+        })),
+        attendance: deduplicateRows(sheets.flatMap((sheet) => sheet.rows)),
+        holidays: (holidayData ?? []) as Array<{ day: number }>,
+        today: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' }),
+        generatedAt: new Date(),
+      });
+      const workbook = XLSX.utils.book_new();
+      const worksheet = XLSX.utils.aoa_to_sheet(reportRows);
+      const monthDays = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      for (let rowIndex = 7; rowIndex < reportRows.length; rowIndex += 1) {
+        for (let columnIndex = 2; columnIndex < monthDays + 5; columnIndex += 1) {
+          const cell = worksheet[XLSX.utils.encode_cell({ r: rowIndex, c: columnIndex })];
+          if (cell?.t === 'n') cell.z = '0.00';
+        }
+      }
+      worksheet['!cols'] = [
+        { wch: 16 },
+        { wch: 28 },
+        ...Array.from({ length: monthDays }, () => ({ wch: 11 })),
+        { wch: 13 },
+        { wch: 13 },
+        { wch: 13 },
+        { wch: 13 },
+        { wch: 13 },
+        { wch: 13 },
+      ];
+      XLSX.utils.book_append_sheet(workbook, worksheet, 'Payroll');
+      XLSX.writeFile(
+        workbook,
+        `Timesheet_${monthlyPrintProject.replace(/[^a-z0-9._-]+/gi, '_') || 'All_Projects'}_${monthlyPrintMonth}.xlsx`,
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to download the monthly timesheet.');
     } finally {
       setMonthlyPrintLoading(false);
     }
@@ -936,7 +996,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
       const monthRows: DisplayRow[] = [];
       let pageRows: SummaryRow[];
       do {
-        let query = supabase
+        const query = supabase
           .from('v_employee_timesheet_summary')
           .select('*')
           .gte('date', `${startDate}T00:00:00Z`)
@@ -974,6 +1034,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
             name: firstRow.name || empId,
             empId,
             company: firstRow.company_name,
+            nationality: firstRow.nationality,
           },
           rows: employeeRows,
         };
@@ -1344,12 +1405,13 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
       </div>
       {monthlyPrintOpen && <div className="report-no-print fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" role="dialog" aria-modal="true" aria-labelledby="monthly-print-title">
         <div className="w-full max-w-md rounded-lg bg-white p-5 shadow-xl">
-          <div className="mb-4 flex items-center justify-between"><h2 id="monthly-print-title" className="text-base font-semibold text-slate-900">Print employee timesheet</h2><button type="button" onClick={() => setMonthlyPrintOpen(false)} aria-label="Close" className="rounded p-1 text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" /></button></div>
-          <label className="mb-3 block text-xs font-medium text-slate-700">Company<select value={monthlyPrintCompany} disabled={Boolean(monthlyPrintProject) || monthlyPrintOptionsLoading} onChange={(event) => { setMonthlyPrintCompany(event.target.value); setMonthlyPrintProject(''); setMonthlyPrintEmployeeId('ALL'); }} className="mt-1 h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm disabled:bg-slate-100"><option value="">All companies</option>{monthlyPrintCompanies.map((company) => <option key={company.code || company.name} value={company.name}>{company.name}{company.code ? ` [${company.code}]` : ''}</option>)}</select></label>
-          <label className="mb-3 block text-xs font-medium text-slate-700">Project<select value={monthlyPrintProject} disabled={Boolean(monthlyPrintCompany) || monthlyPrintOptionsLoading} onChange={(event) => { setMonthlyPrintProject(event.target.value); setMonthlyPrintCompany(''); setMonthlyPrintEmployeeId('ALL'); }} className="mt-1 h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm disabled:bg-slate-100"><option value="">All projects</option>{monthlyPrintProjects.map((project) => <option key={project.code} value={project.code}>{project.code}{project.name ? ` - ${project.name}` : ''}</option>)}</select></label>
+          <div className="mb-4 flex items-center justify-between"><h2 id="monthly-print-title" className="text-base font-semibold text-slate-900">Monthly timesheet report</h2><button type="button" onClick={() => setMonthlyPrintOpen(false)} aria-label="Close" className="rounded p-1 text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" /></button></div>
+          <p className="mb-3 text-xs text-slate-500">Project filters the employee list; daily attendance includes work on all projects.</p>
+          <label className="mb-3 block text-xs font-medium text-slate-700">Company<select value={monthlyPrintCompany} disabled={monthlyPrintOptionsLoading} onChange={(event) => { setMonthlyPrintCompany(event.target.value); setMonthlyPrintEmployeeId('ALL'); }} className="mt-1 h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm disabled:bg-slate-100"><option value="">All companies</option>{monthlyPrintCompanies.map((company) => <option key={company.code || company.name} value={company.name}>{company.name}{company.code ? ` [${company.code}]` : ''}</option>)}</select></label>
+          <label className="mb-3 block text-xs font-medium text-slate-700">Project<select value={monthlyPrintProject} disabled={monthlyPrintOptionsLoading} onChange={(event) => { setMonthlyPrintProject(event.target.value); setMonthlyPrintEmployeeId('ALL'); }} className="mt-1 h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm disabled:bg-slate-100"><option value="">All projects</option>{monthlyPrintProjects.map((project) => <option key={project.code} value={project.code}>{project.code}{project.name ? ` - ${project.name}` : ''}</option>)}</select></label>
           <label className="mb-3 block text-xs font-medium text-slate-700">Month<input type="month" value={monthlyPrintMonth} onChange={(event) => setMonthlyPrintMonth(event.target.value)} className="mt-1 h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-sm" /></label>
-          <div className="mb-3 text-xs font-medium text-slate-700"><span>Employee</span><SearchableEmployeeSelect className="mt-1" employees={monthlyPrintEmployeeOptions.filter((employee) => employee.empId)} value={monthlyPrintEmployeeId} onChange={setMonthlyPrintEmployeeId} disabled={monthlyPrintEmployeesLoading} /></div>
-          <div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => setMonthlyPrintOpen(false)} className="h-9 rounded-md border border-slate-200 px-3 text-sm text-slate-700">Cancel</button><button type="button" onClick={() => void printEmployeeMonth()} disabled={!monthlyPrintMonth || monthlyPrintLoading || monthlyPrintEmployeesLoading} className="inline-flex h-9 items-center gap-2 rounded-md bg-teal-700 px-3 text-sm font-medium text-white disabled:opacity-50">{monthlyPrintLoading && <Loader2 className="h-4 w-4 animate-spin" />}Print</button></div>
+          <div className="mb-3 text-xs font-medium text-slate-700"><span>Employee</span><SearchableEmployeeSelect className="mt-1" employees={monthlyPrintEmployeeOptions.filter((employee) => employee.empId)} value={monthlyPrintEmployeeId} onChange={setMonthlyPrintEmployeeId} disabled={monthlyPrintEmployeesLoading || monthlyPrintOptionsLoading} /></div>
+          <div className="mt-5 flex justify-end gap-2"><button type="button" onClick={() => setMonthlyPrintOpen(false)} className="h-9 rounded-md border border-slate-200 px-3 text-sm text-slate-700">Cancel</button><button type="button" onClick={() => void downloadMonthlyTimesheet()} disabled={!monthlyPrintMonth || monthlyPrintLoading || monthlyPrintEmployeesLoading || monthlyPrintOptionsLoading} className="inline-flex h-9 items-center gap-2 rounded-md bg-slate-900 px-3 text-sm font-medium text-white disabled:opacity-50"><Download className="h-4 w-4" />Excel</button><button type="button" onClick={() => void printEmployeeMonth()} disabled={!monthlyPrintMonth || monthlyPrintLoading || monthlyPrintEmployeesLoading || monthlyPrintOptionsLoading} className="inline-flex h-9 items-center gap-2 rounded-md bg-teal-700 px-3 text-sm font-medium text-white disabled:opacity-50">{monthlyPrintLoading && <Loader2 className="h-4 w-4 animate-spin" />}Print</button></div>
         </div>
       </div>}
       {monthlyPrintReport}
