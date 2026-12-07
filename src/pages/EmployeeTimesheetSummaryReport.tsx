@@ -1448,8 +1448,8 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
             <div className="mb-4 shrink-0 space-y-1 text-sm text-slate-700">
               {monthlyReportViewRows.slice(0, 4).map((row, index) => <p key={`monthly-report-meta-${index}`} className={index === 0 ? 'text-lg font-bold text-slate-900' : ''}>{String(row[0] ?? '')}</p>)}
             </div>
-            <div className="min-h-0 min-w-0 w-full flex-1 overflow-x-auto overflow-y-auto rounded-lg border border-slate-200">
-              <table className="w-max min-w-max border-collapse text-[11px]">
+            <div className="min-h-0 min-w-0 w-full flex-1 overflow-x-scroll overflow-y-auto rounded-lg border border-slate-200">
+              <table className="w-max min-w-max border-collapse text-[11px]" style={{ minWidth: `${monthlyReportViewRows[5].length * 56}px` }}>
                 <thead className="sticky top-0 z-10">
                   {monthlyReportViewRows.slice(5, 7).map((row, rowIndex) => <tr key={`monthly-report-heading-${rowIndex}`} className={rowIndex === 0 ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'}>
                     {row.map((value, columnIndex) => <th key={`monthly-report-heading-${rowIndex}-${columnIndex}`} className="whitespace-nowrap border border-slate-200 px-2 py-2 text-left font-semibold">{String(value ?? '')}</th>)}
