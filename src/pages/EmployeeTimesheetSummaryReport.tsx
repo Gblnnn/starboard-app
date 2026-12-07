@@ -1444,11 +1444,11 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
             <h2 id="monthly-report-view-title" className="text-base font-semibold text-slate-900">Monthly Timesheet Report</h2>
             <button type="button" onClick={() => setMonthlyReportViewRows(null)} className="rounded-md border border-slate-200 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50">Close</button>
           </header>
-          <div className="min-h-0 flex-1 overflow-auto p-4">
-            <div className="mb-4 space-y-1 text-sm text-slate-700">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4">
+            <div className="mb-4 shrink-0 space-y-1 text-sm text-slate-700">
               {monthlyReportViewRows.slice(0, 4).map((row, index) => <p key={`monthly-report-meta-${index}`} className={index === 0 ? 'text-lg font-bold text-slate-900' : ''}>{String(row[0] ?? '')}</p>)}
             </div>
-            <div className="overflow-auto rounded-lg border border-slate-200">
+            <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-slate-200">
               <table className="min-w-max border-collapse text-xs">
                 <thead className="sticky top-0 z-10">
                   {monthlyReportViewRows.slice(5, 7).map((row, rowIndex) => <tr key={`monthly-report-heading-${rowIndex}`} className={rowIndex === 0 ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'}>
