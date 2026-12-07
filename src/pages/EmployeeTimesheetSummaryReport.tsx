@@ -379,14 +379,19 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
     const scrollElement = monthlyReportTableScrollRef.current;
     if (!monthlyReportViewRows || !scrollElement) return;
 
-    scrollElement.scrollTo({ left: 0, top: 0 });
-    const frameId = window.requestAnimationFrame(() => {
+    const resetHorizontalScroll = () => {
       if (monthlyReportTableScrollRef.current === scrollElement) {
-        scrollElement.scrollTo({ left: 0, top: 0 });
+        scrollElement.scrollLeft = 0;
       }
-    });
+    };
+    scrollElement.scrollTo({ left: 0, top: 0 });
+    const frameId = window.requestAnimationFrame(resetHorizontalScroll);
+    window.addEventListener('resize', resetHorizontalScroll);
 
-    return () => window.cancelAnimationFrame(frameId);
+    return () => {
+      window.cancelAnimationFrame(frameId);
+      window.removeEventListener('resize', resetHorizontalScroll);
+    };
   }, [monthlyReportViewRows]);
 
   useEffect(() => {
