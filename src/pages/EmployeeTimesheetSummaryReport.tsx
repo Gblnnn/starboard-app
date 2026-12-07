@@ -376,9 +376,17 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
   };
 
   useLayoutEffect(() => {
-    if (monthlyReportViewRows && monthlyReportTableScrollRef.current) {
-      monthlyReportTableScrollRef.current.scrollTo({ left: 0, top: 0 });
-    }
+    const scrollElement = monthlyReportTableScrollRef.current;
+    if (!monthlyReportViewRows || !scrollElement) return;
+
+    scrollElement.scrollTo({ left: 0, top: 0 });
+    const frameId = window.requestAnimationFrame(() => {
+      if (monthlyReportTableScrollRef.current === scrollElement) {
+        scrollElement.scrollTo({ left: 0, top: 0 });
+      }
+    });
+
+    return () => window.cancelAnimationFrame(frameId);
   }, [monthlyReportViewRows]);
 
   useEffect(() => {
@@ -1466,12 +1474,12 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
               <table className="ml-0 mr-auto w-max min-w-max border-collapse text-[11px]">
                 <thead className="sticky top-0 z-10">
                   {monthlyReportViewRows.slice(5, 7).map((row, rowIndex) => <tr key={`monthly-report-heading-${rowIndex}`} className={rowIndex === 0 ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'}>
-                    {row.map((value, columnIndex) => <th key={`monthly-report-heading-${rowIndex}-${columnIndex}`} style={{ width: `${monthlyReportColumnWidth(columnIndex, row.length)}px`, minWidth: `${monthlyReportColumnWidth(columnIndex, row.length)}px` }} className="whitespace-nowrap border border-slate-200 px-1 py-1 text-left font-semibold">{String(value ?? '')}</th>)}
+                    {row.map((value, columnIndex) => <th key={`monthly-report-heading-${rowIndex}-${columnIndex}`} style={{ width: `${monthlyReportColumnWidth(columnIndex, row.length)}px`, minWidth: `${monthlyReportColumnWidth(columnIndex, row.length)}px`, position: columnIndex < 2 ? 'sticky' : undefined, left: columnIndex === 0 ? 0 : columnIndex === 1 ? 90 : undefined, zIndex: columnIndex < 2 ? 20 : undefined }} className={`whitespace-nowrap border border-slate-200 px-1 py-1 text-left font-semibold ${rowIndex === 0 ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'}`}>{String(value ?? '')}</th>)}
                   </tr>)}
                 </thead>
                 <tbody>
                   {monthlyReportViewRows.slice(7).map((row, rowIndex) => <tr key={`monthly-report-row-${String(row[0])}-${rowIndex}`} className="even:bg-slate-50">
-                    {row.map((value, columnIndex) => <td key={`monthly-report-cell-${rowIndex}-${columnIndex}`} style={{ width: `${monthlyReportColumnWidth(columnIndex, row.length)}px`, minWidth: `${monthlyReportColumnWidth(columnIndex, row.length)}px` }} className={`whitespace-nowrap border border-slate-200 ${columnIndex < 2 ? 'px-2 py-1.5 font-medium text-slate-800' : 'px-1 py-1 text-slate-700'} ${typeof value === 'number' ? 'text-right tabular-nums' : 'text-left'}`}>{typeof value === 'number' && columnIndex < row.length - 3 ? value.toFixed(2) : String(value ?? '')}</td>)}
+                    {row.map((value, columnIndex) => <td key={`monthly-report-cell-${rowIndex}-${columnIndex}`} style={{ width: `${monthlyReportColumnWidth(columnIndex, row.length)}px`, minWidth: `${monthlyReportColumnWidth(columnIndex, row.length)}px`, position: columnIndex < 2 ? 'sticky' : undefined, left: columnIndex === 0 ? 0 : columnIndex === 1 ? 90 : undefined, zIndex: columnIndex < 2 ? 10 : undefined }} className={`whitespace-nowrap border border-slate-200 ${columnIndex < 2 ? `px-2 py-1.5 font-medium text-slate-800 ${rowIndex % 2 === 0 ? 'bg-white' : 'bg-slate-50'}` : 'px-1 py-1 text-slate-700'} ${typeof value === 'number' ? 'text-right tabular-nums' : 'text-left'}`}>{typeof value === 'number' && columnIndex < row.length - 3 ? value.toFixed(2) : String(value ?? '')}</td>)}
                   </tr>)}
                 </tbody>
               </table>
