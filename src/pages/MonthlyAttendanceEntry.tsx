@@ -100,8 +100,9 @@ const buildTimestamp = (date: string, time: string): string | null =>
 
 const toProjectTime = (value: string | null): string => {
   if (!value) return '';
-  const match = value.match(/(?:T|^)(\d{2}:\d{2})/);
-  return match?.[1] ?? '';
+  const timeOnly = value.match(/^(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?$/);
+  if (timeOnly) return timeOnly[1];
+  return extractTime(value);
 };
 
 const formatDate = (date: string) =>
