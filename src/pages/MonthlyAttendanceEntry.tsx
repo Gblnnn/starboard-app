@@ -87,7 +87,12 @@ const extractTime = (value: string | null | undefined): string => {
   if (!value) return '';
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return '';
-  return `${String(parsed.getHours()).padStart(2, '0')}:${String(parsed.getMinutes()).padStart(2, '0')}`;
+  return new Intl.DateTimeFormat('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    timeZone: 'Asia/Dubai',
+  }).format(parsed);
 };
 
 const buildTimestamp = (date: string, time: string): string | null =>
@@ -239,7 +244,7 @@ export default function MonthlyAttendanceEntry() {
       );
       const punchesByDate = new Map<string, Punch[]>();
       ((punchData ?? []) as Punch[]).forEach((punch) => {
-        const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Muscat' }).format(
+        const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai' }).format(
           new Date(punch.punch_time),
         );
         const current = punchesByDate.get(date) ?? [];
@@ -557,9 +562,6 @@ export default function MonthlyAttendanceEntry() {
                             className="h-9 rounded-md border border-slate-300 px-2"
                           />
                         </td>
-                        <td className="px-3 py-3 text-center font-medium text-slate-700">
-                          {calculateTotalHours(entry.punch_in, entry.punch_out)}
-                        </td>
                         <td className="px-3 py-3">
                           <input
                             type="time"
@@ -575,6 +577,9 @@ export default function MonthlyAttendanceEntry() {
                             }}
                             className="h-9 rounded-md border border-slate-300 px-2"
                           />
+                        </td>
+                        <td className="px-3 py-3 text-center font-medium text-slate-700">
+                          {calculateTotalHours(entry.punch_in, entry.punch_out)}
                         </td>
                         <td className="px-3 py-3">
                           <input
