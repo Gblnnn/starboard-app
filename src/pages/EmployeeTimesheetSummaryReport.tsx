@@ -4,7 +4,7 @@ import { DatePicker } from '@/components/date-picker';
 import { supabase } from '@/lib/supabase';
 import { format } from 'date-fns';
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, Download, Eye, FileBarChart2, Loader2, Printer, RefreshCw, Search, Settings2, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
@@ -368,9 +368,16 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
   const fetchedRowsCountRef = useRef(0);
   const assignedPrintRequestIdRef = useRef(0);
 
-  useEffect(() => {
+  const monthlyReportColumnWidth = (columnIndex: number, columnCount: number): number => {
+    if (columnIndex === 0) return 90;
+    if (columnIndex === 1) return 170;
+    if (columnIndex >= columnCount - 6) return 68;
+    return 44;
+  };
+
+  useLayoutEffect(() => {
     if (monthlyReportViewRows && monthlyReportTableScrollRef.current) {
-      monthlyReportTableScrollRef.current.scrollLeft = 0;
+      monthlyReportTableScrollRef.current.scrollTo({ left: 0, top: 0 });
     }
   }, [monthlyReportViewRows]);
 
@@ -1455,16 +1462,16 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
             <div className="mb-4 shrink-0 space-y-1 text-sm text-slate-700">
               {monthlyReportViewRows.slice(0, 4).map((row, index) => <p key={`monthly-report-meta-${index}`} className={index === 0 ? 'text-lg font-bold text-slate-900' : ''}>{String(row[0] ?? '')}</p>)}
             </div>
-            <div ref={monthlyReportTableScrollRef} className="min-h-0 min-w-0 w-full flex-1 overflow-x-scroll overflow-y-auto rounded-lg border border-slate-200">
-              <table className="ml-0 mr-auto w-max min-w-max border-collapse text-[11px]" style={{ minWidth: `${monthlyReportViewRows[5].length * 80}px` }}>
+            <div ref={monthlyReportTableScrollRef} dir="ltr" className="min-h-0 min-w-0 w-full flex-1 overflow-x-auto overflow-y-auto rounded-lg border border-slate-200">
+              <table className="ml-0 mr-auto w-max min-w-max border-collapse text-[11px]">
                 <thead className="sticky top-0 z-10">
                   {monthlyReportViewRows.slice(5, 7).map((row, rowIndex) => <tr key={`monthly-report-heading-${rowIndex}`} className={rowIndex === 0 ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'}>
-                    {row.map((value, columnIndex) => <th key={`monthly-report-heading-${rowIndex}-${columnIndex}`} className="whitespace-nowrap border border-slate-200 px-2 py-2 text-left font-semibold">{String(value ?? '')}</th>)}
+                    {row.map((value, columnIndex) => <th key={`monthly-report-heading-${rowIndex}-${columnIndex}`} style={{ width: `${monthlyReportColumnWidth(columnIndex, row.length)}px`, minWidth: `${monthlyReportColumnWidth(columnIndex, row.length)}px` }} className="whitespace-nowrap border border-slate-200 px-1 py-1 text-left font-semibold">{String(value ?? '')}</th>)}
                   </tr>)}
                 </thead>
                 <tbody>
                   {monthlyReportViewRows.slice(7).map((row, rowIndex) => <tr key={`monthly-report-row-${String(row[0])}-${rowIndex}`} className="even:bg-slate-50">
-                    {row.map((value, columnIndex) => <td key={`monthly-report-cell-${rowIndex}-${columnIndex}`} className={`whitespace-nowrap border border-slate-200 px-2 py-1.5 ${typeof value === 'number' ? 'text-right tabular-nums' : 'text-left'} ${columnIndex < 2 ? 'font-medium text-slate-800' : 'text-slate-700'}`}>{typeof value === 'number' && columnIndex < row.length - 3 ? value.toFixed(2) : String(value ?? '')}</td>)}
+                    {row.map((value, columnIndex) => <td key={`monthly-report-cell-${rowIndex}-${columnIndex}`} style={{ width: `${monthlyReportColumnWidth(columnIndex, row.length)}px`, minWidth: `${monthlyReportColumnWidth(columnIndex, row.length)}px` }} className={`whitespace-nowrap border border-slate-200 ${columnIndex < 2 ? 'px-2 py-1.5 font-medium text-slate-800' : 'px-1 py-1 text-slate-700'} ${typeof value === 'number' ? 'text-right tabular-nums' : 'text-left'}`}>{typeof value === 'number' && columnIndex < row.length - 3 ? value.toFixed(2) : String(value ?? '')}</td>)}
                   </tr>)}
                 </tbody>
               </table>
