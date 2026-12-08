@@ -993,6 +993,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
         { wch: 13 },
         { wch: 13 },
         { wch: 13 },
+        { wch: 13 },
       ];
       XLSX.utils.book_append_sheet(workbook, worksheet, 'Payroll');
       XLSX.writeFile(
@@ -1491,7 +1492,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
                 </thead>
                 <tbody>
                   {monthlyReportViewRows.slice(7).map((row, rowIndex) => <tr key={`monthly-report-row-${String(row[0])}-${rowIndex}`} className="even:bg-slate-50">
-                    {row.map((value, columnIndex) => <td key={`monthly-report-cell-${rowIndex}-${columnIndex}`} style={{ width: `${monthlyReportColumnWidth(columnIndex, row.length)}px`, minWidth: `${monthlyReportColumnWidth(columnIndex, row.length)}px` }} className={`whitespace-nowrap border border-slate-200 ${columnIndex < 2 ? 'px-2 py-1.5 font-medium text-slate-800' : 'px-1 py-1 text-slate-700'} ${typeof value === 'number' ? 'text-right tabular-nums' : 'text-left'}`}>{typeof value === 'number' && columnIndex > 0 && columnIndex < row.length - 3 ? value.toFixed(2) : String(value ?? '')}</td>)}
+                    {row.map((value, columnIndex) => <td key={`monthly-report-cell-${rowIndex}-${columnIndex}`} style={{ width: `${monthlyReportColumnWidth(columnIndex, row.length)}px`, minWidth: `${monthlyReportColumnWidth(columnIndex, row.length)}px` }} className={`whitespace-nowrap border border-slate-200 ${columnIndex < 2 ? 'px-2 py-1.5 font-medium text-slate-800' : 'px-1 py-1 text-slate-700'} ${typeof value === 'number' ? 'text-right tabular-nums' : 'text-left'}`}>{typeof value === 'number' && columnIndex > 0 && columnIndex < row.length - 4 ? value.toFixed(2) : String(value ?? '')}</td>)}
                   </tr>)}
                 </tbody>
               </table>
