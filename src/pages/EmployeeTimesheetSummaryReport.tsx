@@ -561,6 +561,21 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
           });
           offset += PAGE_SIZE;
         } while (pageRows.length === PAGE_SIZE);
+        offset = 0;
+        do {
+          const { data, error } = await supabase
+            .from('hourly_tm_attendance')
+            .select('emp_id')
+            .eq('project_code', monthlyPrintProject)
+            .order('emp_id', { ascending: true })
+            .range(offset, offset + PAGE_SIZE - 1);
+          if (error) throw error;
+          pageRows = (data || []) as Array<{ emp_id: string | number | null }>;
+          pageRows.forEach((row) => {
+            if (row.emp_id !== null && row.emp_id !== undefined) employeeIds.add(String(row.emp_id));
+          });
+          offset += PAGE_SIZE;
+        } while (pageRows.length === PAGE_SIZE);
         if (!cancelled) setMonthlyPrintProjectEmployeeIds(Array.from(employeeIds));
       } catch (error) {
         if (!cancelled) toast.error(error instanceof Error ? error.message : 'Unable to load project employees.');
@@ -930,12 +945,64 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
   const loadMonthlyTimesheetReportRows = async () => {
     const sheets = await loadMonthlyPrintSheets();
     const [year, month] = monthlyPrintMonth.split('-').map(Number);
+    const startDate = `${monthlyPrintMonth}-01`;
+    const endDate = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
     const { data: holidayData, error: holidayError } = await supabase
       .from('attendance_holidays')
       .select('day')
       .eq('year', year)
       .eq('month', month);
     if (holidayError) throw holidayError;
+
+    const employeeIds = sheets.map(({ employee }) => employee.empId);
+    const hourlyAttendance: Array<{
+      emp_id: string | number | null;
+      attendance_date: string;
+      project_code: string;
+      hours_worked: number | string;
+    }> = [];
+    let offset = 0;
+    let hourlyPage: typeof hourlyAttendance;
+    do {
+      let hourlyQuery = supabase
+        .from('hourly_tm_attendance')
+        .select('emp_id, attendance_date, project_code, hours_worked')
+        .gte('attendance_date', startDate)
+        .lt('attendance_date', endDate)
+        .in('emp_id', employeeIds);
+      if (monthlyPrintProject) hourlyQuery = hourlyQuery.eq('project_code', monthlyPrintProject);
+      const { data, error } = await hourlyQuery
+        .order('emp_id', { ascending: true })
+        .order('attendance_date', { ascending: true })
+        .range(offset, offset + PAGE_SIZE - 1);
+      if (error) throw error;
+      hourlyPage = (data || []) as typeof hourlyAttendance;
+      hourlyAttendance.push(...hourlyPage);
+      offset += PAGE_SIZE;
+    } while (hourlyPage.length === PAGE_SIZE);
+
+    const hourlyProjectCodes = new Set(hourlyAttendance.map((row) => row.project_code));
+    if (monthlyPrintProject) hourlyProjectCodes.add(monthlyPrintProject);
+    let hourlyProjectConfigs: Array<{ project_code: string; regular_hours: number | string }> = [];
+    let hourlyHolidays: Array<{ project_code: string; holiday_date: string }> = [];
+    if (hourlyProjectCodes.size) {
+      const [configResult, holidayResult] = await Promise.all([
+        supabase
+          .from('hourly_tm_project_config')
+          .select('project_code, regular_hours')
+          .in('project_code', Array.from(hourlyProjectCodes)),
+        supabase
+          .from('hourly_tm_holidays')
+          .select('project_code, holiday_date')
+          .in('project_code', Array.from(hourlyProjectCodes))
+          .gte('holiday_date', startDate)
+          .lt('holiday_date', endDate),
+      ]);
+      if (configResult.error) throw configResult.error;
+      if (holidayResult.error) throw holidayResult.error;
+      hourlyProjectConfigs = (configResult.data ?? []) as typeof hourlyProjectConfigs;
+      hourlyHolidays = (holidayResult.data ?? []) as typeof hourlyHolidays;
+    }
 
     return {
       year,
@@ -950,6 +1017,9 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
           nationality: employee.nationality,
         })),
         attendance: deduplicateRows(sheets.flatMap((sheet) => sheet.rows)),
+        hourlyAttendance,
+        hourlyProjectConfigs,
+        hourlyHolidays,
         holidays: (holidayData ?? []) as Array<{ day: number }>,
         today: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' }),
         generatedAt: new Date(),
