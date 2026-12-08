@@ -37,10 +37,7 @@ const numericValue = (value: number | string | null): number => {
   return Number.isFinite(parsed) ? parsed : 0;
 };
 
-const rowHours = (row: MonthlyTimesheetAttendance): number => {
-  if (row.total_working_hours !== null && row.total_working_hours !== '') {
-    return numericValue(row.total_working_hours);
-  }
+const punchHours = (row: MonthlyTimesheetAttendance): number => {
   if (!row.punch_in || !row.punch_out) return 0;
 
   const start = row.punch_in.includes('T')
@@ -55,8 +52,18 @@ const rowHours = (row: MonthlyTimesheetAttendance): number => {
         const [hours, minutes] = row.punch_out.split(':').map(Number);
         return (hours * 60 + minutes) * 60_000;
       })();
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return 0;
-  return Math.max(0, (end - start) / 3_600_000 - 1);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return 0;
+  let duration = end - start;
+  if (duration < 0) duration += 24 * 60 * 60_000;
+  return Math.max(0, duration / 3_600_000 - 1);
+};
+
+const rowHours = (row: MonthlyTimesheetAttendance): number => {
+  if (row.total_working_hours !== null && row.total_working_hours !== '') {
+    const storedHours = Number(row.total_working_hours);
+    if (Number.isFinite(storedHours) && storedHours >= 0) return storedHours;
+  }
+  return punchHours(row);
 };
 
 const dateLabel = (date: string): string => {
