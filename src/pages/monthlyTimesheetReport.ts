@@ -66,6 +66,11 @@ const rowHours = (row: MonthlyTimesheetAttendance): number => {
   return punchHours(row);
 };
 
+const hoursToReportValue = (hours: number): number => {
+  const totalMinutes = Math.max(0, Math.round(hours * 60));
+  return Math.floor(totalMinutes / 60) + (totalMinutes % 60) / 100;
+};
+
 const dateLabel = (date: string): string => {
   const [year, month, day] = date.split('-').map(Number);
   return new Intl.DateTimeFormat('en-GB', {
@@ -200,7 +205,7 @@ export function buildMonthlyTimesheetReportRows(input: MonthlyTimesheetReportInp
         overtimeHours += dayOvertime;
         normalHours += dayHours - dayOvertime;
         presentDays += 1;
-        return dayHours;
+        return hoursToReportValue(dayHours);
       }
 
       if (weekend || holiday) {
@@ -229,9 +234,9 @@ export function buildMonthlyTimesheetReportRows(input: MonthlyTimesheetReportInp
       employee.empId,
       employee.name,
       ...dailyValues,
-      normalHours,
-      overtimeHours,
-      totalHours,
+      hoursToReportValue(normalHours),
+      hoursToReportValue(overtimeHours),
+      hoursToReportValue(totalHours),
       presentDays,
       absentDays,
       holidayDays,
