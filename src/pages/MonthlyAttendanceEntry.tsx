@@ -1,7 +1,7 @@
 import Back from '@/components/back';
 import { useAuth } from '@/components/AuthProvider';
 import { supabase } from '@/lib/supabase';
-import { CalendarDays, Loader2, Save } from 'lucide-react';
+import { CalendarDays, ChevronDown, Loader2, Save, Search } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -150,6 +150,8 @@ export default function MonthlyAttendanceEntry() {
     return { from: `${today.slice(0, 7)}-01`, to: today };
   });
   const [employeeCode, setEmployeeCode] = useState('');
+  const [employeeSearch, setEmployeeSearch] = useState('');
+  const [employeePickerOpen, setEmployeePickerOpen] = useState(false);
   const [defaultProjectCode, setDefaultProjectCode] = useState('');
   const [entries, setEntries] = useState<DayEntry[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -169,6 +171,15 @@ export default function MonthlyAttendanceEntry() {
     () => projects.find((project) => project.project_code === defaultProjectCode),
     [defaultProjectCode, projects],
   );
+  const filteredEmployees = useMemo(() => {
+    const query = employeeSearch.trim().toLowerCase();
+    if (!query) return employees;
+    return employees.filter((employee) =>
+      `${employee.name} ${employee.emp_id ?? ''} ${employee.device_user_id}`
+        .toLowerCase()
+        .includes(query),
+    );
+  }, [employeeSearch, employees]);
 
   useEffect(() => {
     const loadOptions = async () => {
@@ -486,25 +497,66 @@ export default function MonthlyAttendanceEntry() {
                 className="mt-1 block h-10 w-full rounded-md border border-slate-300 bg-white px-3 disabled:bg-slate-100"
               />
             </label>
-            <label className="text-sm font-medium text-slate-700">
-              Employee
-              <select
-                value={employeeCode}
-                onChange={(event) => {
-                  setEmployeeCode(event.target.value);
-                  setHasLoaded(false);
-                }}
-                disabled={loadingOptions}
-                className="mt-1 block h-10 w-full rounded-md border border-slate-300 bg-white px-3"
-              >
-                <option value="">Select employee</option>
-                {employees.map((employee) => (
-                  <option key={employee.device_user_id} value={employee.device_user_id}>
-                    {employee.name}{employee.emp_id ? ` [${employee.emp_id}]` : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="text-sm font-medium text-slate-700">
+              <span>Employee</span>
+              <div className="relative mt-1">
+                <button
+                  type="button"
+                  aria-haspopup="listbox"
+                  aria-expanded={employeePickerOpen}
+                  disabled={loadingOptions}
+                  onClick={() => {
+                    setEmployeeSearch('');
+                    setEmployeePickerOpen((open) => !open);
+                  }}
+                  className="inline-flex h-10 w-full items-center justify-between gap-2 rounded-md border border-slate-300 bg-white px-3 text-left disabled:bg-slate-100"
+                >
+                  <span className="truncate">
+                    {selectedEmployee
+                      ? `${selectedEmployee.name}${selectedEmployee.emp_id ? ` [${selectedEmployee.emp_id}]` : ''}`
+                      : 'Select employee'}
+                  </span>
+                  <ChevronDown size={16} className="shrink-0 text-slate-400" />
+                </button>
+                {employeePickerOpen && (
+                  <div className="absolute left-0 top-11 z-30 w-full rounded-md border border-slate-200 bg-white p-2 shadow-lg">
+                    <div className="flex items-center gap-2 rounded-md border border-slate-200 px-2">
+                      <Search size={14} className="shrink-0 text-slate-400" />
+                      <input
+                        autoFocus
+                        value={employeeSearch}
+                        onChange={(event) => setEmployeeSearch(event.target.value)}
+                        placeholder="Search name or employee ID..."
+                        aria-label="Search employees by name or employee ID"
+                        className="h-8 w-full text-sm outline-none"
+                      />
+                    </div>
+                    <div className="mt-1 max-h-56 overflow-y-auto" role="listbox" aria-label="Employees">
+                      {filteredEmployees.map((employee) => (
+                        <button
+                          key={employee.device_user_id}
+                          type="button"
+                          role="option"
+                          aria-selected={employeeCode === employee.device_user_id}
+                          onClick={() => {
+                            setEmployeeCode(employee.device_user_id);
+                            setEmployeePickerOpen(false);
+                            setEmployeeSearch('');
+                            setHasLoaded(false);
+                          }}
+                          className="w-full truncate rounded px-2 py-2 text-left text-sm hover:bg-slate-50"
+                        >
+                          {employee.name}{employee.emp_id ? ` [${employee.emp_id}]` : ''}
+                        </button>
+                      ))}
+                      {!filteredEmployees.length && (
+                        <p className="px-2 py-2 text-sm text-slate-400">No matching employees.</p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
             <label className="text-sm font-medium text-slate-700">
               Default project
               <select
