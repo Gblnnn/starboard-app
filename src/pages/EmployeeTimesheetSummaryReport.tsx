@@ -468,6 +468,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
           const { data, error } = await supabase
             .from('v_employee_timesheet_summary')
             .select('emp_id, name, company_name')
+            .ilike('employee_status', 'active')
             .eq('project_code', assignedPrintProject)
             .order('emp_id', { ascending: true })
             .range(offset, offset + PAGE_SIZE - 1);
@@ -502,7 +503,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
         const [projectsResult, companiesResult, employeesResult] = await Promise.all([
           supabase.from('projects').select('project_code, project_name').eq('Active_YN', 'Yes').order('project_code'),
           supabase.from('company_master').select('alfa_code, company_name').order('company_name'),
-          supabase.from('employees').select('name, emp_id, company, nationality').not('name', 'is', null).order('name'),
+          supabase.from('employees').select('name, emp_id, company, nationality').ilike('status', 'active').not('name', 'is', null).order('name'),
         ]);
         if (projectsResult.error) throw projectsResult.error;
         if (companiesResult.error) throw companiesResult.error;
@@ -548,6 +549,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
           const query = supabase
             .from('v_employee_timesheet_summary')
             .select('emp_id')
+            .ilike('employee_status', 'active')
             .eq('project_code', monthlyPrintProject)
             .order('emp_id', { ascending: true })
             .order('date', { ascending: true });
@@ -604,7 +606,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
       }
 
       const pageOffset = reset ? 0 : offset;
-      let query = supabase.from('v_employee_timesheet_summary').select('*').order('date', { ascending: false }).range(pageOffset, pageOffset + PAGE_SIZE - 1);
+      let query = supabase.from('v_employee_timesheet_summary').select('*').ilike('employee_status', 'active').order('date', { ascending: false }).range(pageOffset, pageOffset + PAGE_SIZE - 1);
       if (startDate && endDate) {
         query = query.gte('date', `${startDate}T00:00:00Z`).lt('date', `${endDate}T00:00:00Z`);
       }
@@ -642,6 +644,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
       const { data: employeeData, error: employeeError } = await supabase
         .from('employees')
         .select('name, emp_id, company, nationality')
+        .ilike('status', 'active')
         .not('name', 'is', null)
         .order('name');
       if (employeeError) throw employeeError;
@@ -660,6 +663,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
         const { data, error } = await supabase
           .from('v_employee_timesheet_summary')
           .select('company_name, project_code, name, timecard_status')
+          .ilike('employee_status', 'active')
           .range(offset, offset + PAGE_SIZE - 1);
         if (error) throw error;
         page = (data || []) as Array<Pick<SummaryRow, 'company_name' | 'project_code' | 'name' | 'timecard_status'>>;
@@ -699,7 +703,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
           endDate = nextDate.toISOString().slice(0, 10);
         }
 
-        let query = supabase.from('v_employee_timesheet_summary').select('*').order('date', { ascending: false }).range(offset, offset + PAGE_SIZE - 1);
+        let query = supabase.from('v_employee_timesheet_summary').select('*').ilike('employee_status', 'active').order('date', { ascending: false }).range(offset, offset + PAGE_SIZE - 1);
         if (startDate && endDate) query = query.gte('date', `${startDate}T00:00:00Z`).lt('date', `${endDate}T00:00:00Z`);
         if (companyFilter) query = query.eq('company_name', companyFilter);
         if (projectFilter) query = query.eq('project_code', projectFilter);
@@ -882,6 +886,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
       const { data, error } = await supabase
         .from('v_employee_timesheet_summary')
         .select('*')
+        .ilike('employee_status', 'active')
         .gte('date', `${startDate}T00:00:00Z`)
         .lt('date', `${endDate}T00:00:00Z`)
         .in('emp_id', employeeIds)
@@ -1050,6 +1055,7 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
         const query = supabase
           .from('v_employee_timesheet_summary')
           .select('*')
+          .ilike('employee_status', 'active')
           .gte('date', `${startDate}T00:00:00Z`)
           .lt('date', `${endDate}T00:00:00Z`)
           .in('emp_id', employeeIds);
