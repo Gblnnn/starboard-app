@@ -136,6 +136,7 @@ export function buildMonthlyTimesheetReportRows(input: MonthlyTimesheetReportInp
     'Total',
     'Total',
     'Total',
+    'Total',
   ];
   const units = [
     '',
@@ -148,6 +149,7 @@ export function buildMonthlyTimesheetReportRows(input: MonthlyTimesheetReportInp
     'Present',
     'Absent',
     'Holidays',
+    'Weekends',
   ];
   const generatedParts = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Muscat',
@@ -177,6 +179,7 @@ export function buildMonthlyTimesheetReportRows(input: MonthlyTimesheetReportInp
     let presentDays = 0;
     let absentDays = 0;
     let holidayDays = 0;
+    let weekendDays = 0;
 
     const dailyValues = dates.map((date) => {
       const dayRows = rowsByDate?.get(date) ?? [];
@@ -200,6 +203,7 @@ export function buildMonthlyTimesheetReportRows(input: MonthlyTimesheetReportInp
         ),
       );
       if (holiday) holidayDays += 1;
+      if (weekend) weekendDays += 1;
       if (hasWorked) {
         totalHours += dayHours;
         overtimeHours += dayOvertime;
@@ -209,7 +213,6 @@ export function buildMonthlyTimesheetReportRows(input: MonthlyTimesheetReportInp
       }
 
       if (weekend || holiday) {
-        presentDays += 1;
         return holiday && !weekend ? 'H' : 'W';
       }
 
@@ -240,6 +243,7 @@ export function buildMonthlyTimesheetReportRows(input: MonthlyTimesheetReportInp
       presentDays,
       absentDays,
       holidayDays,
+      weekendDays,
     ]);
   });
 
