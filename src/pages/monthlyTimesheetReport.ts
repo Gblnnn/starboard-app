@@ -114,6 +114,7 @@ export function buildMonthlyTimesheetReportRows(input: MonthlyTimesheetReportInp
   });
 
   const headers = [
+    'Sl No',
     'Employee ID',
     'Employee Name',
     ...dates.map(dateColumnLabel),
@@ -125,6 +126,7 @@ export function buildMonthlyTimesheetReportRows(input: MonthlyTimesheetReportInp
     'Total',
   ];
   const units = [
+    '',
     '',
     '',
     ...dates.map(weekdayColumnLabel),
@@ -155,7 +157,7 @@ export function buildMonthlyTimesheetReportRows(input: MonthlyTimesheetReportInp
     units,
   ];
 
-  input.employees.forEach((employee) => {
+  input.employees.forEach((employee, index) => {
     const rowsByDate = attendanceByEmployee.get(employee.empId);
     let normalHours = 0;
     let overtimeHours = 0;
@@ -216,6 +218,7 @@ export function buildMonthlyTimesheetReportRows(input: MonthlyTimesheetReportInp
     });
 
     output.push([
+      index + 1,
       employee.empId,
       employee.name,
       ...dailyValues,
