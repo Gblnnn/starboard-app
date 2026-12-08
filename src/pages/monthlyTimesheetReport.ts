@@ -20,12 +20,32 @@ export interface MonthlyTimesheetHoliday {
   day: number;
 }
 
+export interface HourlyTimesheetAttendance {
+  emp_id: string | number | null;
+  attendance_date: string;
+  project_code: string;
+  hours_worked: number | string;
+}
+
+export interface HourlyTimesheetProjectConfig {
+  project_code: string;
+  regular_hours: number | string;
+}
+
+export interface HourlyTimesheetHoliday {
+  project_code: string;
+  holiday_date: string;
+}
+
 interface MonthlyTimesheetReportInput {
   month: string;
   project: string;
   company: string;
   employees: MonthlyTimesheetEmployee[];
   attendance: MonthlyTimesheetAttendance[];
+  hourlyAttendance?: HourlyTimesheetAttendance[];
+  hourlyProjectConfigs?: HourlyTimesheetProjectConfig[];
+  hourlyHolidays?: HourlyTimesheetHoliday[];
   holidays: MonthlyTimesheetHoliday[];
   today: string;
   generatedAt: Date;
@@ -111,9 +131,14 @@ export function buildMonthlyTimesheetReportRows(input: MonthlyTimesheetReportInp
   const dates = Array.from({ length: daysInMonth }, (_, index) =>
     `${input.month}-${String(index + 1).padStart(2, '0')}`,
   );
-  const holidays = new Set(input.holidays.map((holiday) =>
-    `${input.month}-${String(holiday.day).padStart(2, '0')}`,
-  ));
+  const holidays = new Set([
+    ...input.holidays.map((holiday) =>
+      `${input.month}-${String(holiday.day).padStart(2, '0')}`,
+    ),
+    ...(input.hourlyHolidays ?? [])
+      .filter((holiday) => input.project && holiday.project_code === input.project)
+      .map((holiday) => holiday.holiday_date.slice(0, 10)),
+  ]);
   const attendanceByEmployee = new Map<string, Map<string, MonthlyTimesheetAttendance[]>>();
 
   input.attendance.forEach((row) => {
@@ -122,6 +147,52 @@ export function buildMonthlyTimesheetReportRows(input: MonthlyTimesheetReportInp
     const date = row.date.slice(0, 10);
     const rowsByDate = attendanceByEmployee.get(employeeId) ?? new Map<string, MonthlyTimesheetAttendance[]>();
     rowsByDate.set(date, [...(rowsByDate.get(date) ?? []), row]);
+    attendanceByEmployee.set(employeeId, rowsByDate);
+  });
+
+  const regularHoursByProject = new Map(
+    (input.hourlyProjectConfigs ?? []).map((config) => [
+      config.project_code,
+      numericValue(config.regular_hours),
+    ]),
+  );
+  const hourlyHolidayDates = new Set(
+    (input.hourlyHolidays ?? []).map((holiday) => `${holiday.project_code}:${holiday.holiday_date}`),
+  );
+  const hourlyProjectsByEmployee = new Map<string, Set<string>>();
+  (input.hourlyAttendance ?? []).forEach((row) => {
+    if (row.emp_id === null || row.emp_id === undefined) return;
+    const regularHours = regularHoursByProject.get(row.project_code);
+    if (regularHours === undefined) {
+      throw new Error(`Missing regular-hours configuration for hourly attendance project ${row.project_code}.`);
+    }
+
+    const employeeId = String(row.emp_id);
+    const employeeProjects = hourlyProjectsByEmployee.get(employeeId) ?? new Set<string>();
+    employeeProjects.add(row.project_code);
+    hourlyProjectsByEmployee.set(employeeId, employeeProjects);
+    const date = row.attendance_date.slice(0, 10);
+    const hours = numericValue(row.hours_worked);
+    const dayOfWeek = new Date(`${date}T00:00:00Z`).getUTCDay();
+    const isHoliday = hourlyHolidayDates.has(`${row.project_code}:${date}`);
+    const overtime = isHoliday || dayOfWeek === 5 || dayOfWeek === 6
+      ? hours
+      : Math.max(0, hours - regularHours);
+    const rowsByDate = attendanceByEmployee.get(employeeId) ?? new Map<string, MonthlyTimesheetAttendance[]>();
+    rowsByDate.set(date, [
+      ...(rowsByDate.get(date) ?? []),
+      {
+        emp_id: row.emp_id,
+        date,
+        punch_in: null,
+        punch_out: null,
+        timecard_status: isHoliday ? 'holiday' : null,
+        timesheet_status: null,
+        total_working_hours: hours,
+        overtime: overtime * 60,
+        weekend_ot_minutes: 0,
+      },
+    ]);
     attendanceByEmployee.set(employeeId, rowsByDate);
   });
 
@@ -186,7 +257,9 @@ export function buildMonthlyTimesheetReportRows(input: MonthlyTimesheetReportInp
       const statuses = dayRows.map((row) =>
         String(row.timecard_status || row.timesheet_status || '').trim().toLowerCase(),
       );
-      const holiday = holidays.has(date) || statuses.includes('holiday');
+      const hourlyProjectHoliday = Array.from(hourlyProjectsByEmployee.get(employee.empId) ?? [])
+        .some((projectCode) => hourlyHolidayDates.has(`${projectCode}:${date}`));
+      const holiday = holidays.has(date) || statuses.includes('holiday') || hourlyProjectHoliday;
       const weekend = isWeekend(date, employee.nationality) || statuses.includes('weekend');
       const workedRows = dayRows.filter((row, index) =>
         rowHours(row) > 0 ||
