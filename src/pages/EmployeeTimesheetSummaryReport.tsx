@@ -369,8 +369,9 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
   const assignedPrintRequestIdRef = useRef(0);
 
   const monthlyReportColumnWidth = (columnIndex: number, columnCount: number): number => {
-    if (columnIndex === 0) return 90;
-    if (columnIndex === 1) return 170;
+    if (columnIndex === 0) return 52;
+    if (columnIndex === 1) return 90;
+    if (columnIndex === 2) return 170;
     if (columnIndex >= columnCount - 6) return 68;
     return 44;
   };
