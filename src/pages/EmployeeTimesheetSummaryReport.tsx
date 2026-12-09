@@ -851,9 +851,13 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
     : '';
   const monthlyPrintEmployeeOptions = useMemo(
     () => employeeOptions
-      .filter((employee) => !monthlyPrintCompany || employee.company === monthlyPrintCompany)
+      .filter((employee) => {
+        if (!monthlyPrintCompany) return true;
+        const selectedCompany = monthlyPrintCompanies.find((company) => company.name === monthlyPrintCompany);
+        return employee.company === monthlyPrintCompany || employee.company === selectedCompany?.code;
+      })
       .filter((employee) => !monthlyPrintProject || monthlyPrintProjectEmployeeIds.includes(employee.empId)),
-    [employeeOptions, monthlyPrintCompany, monthlyPrintProject, monthlyPrintProjectEmployeeIds],
+    [employeeOptions, monthlyPrintCompanies, monthlyPrintCompany, monthlyPrintProject, monthlyPrintProjectEmployeeIds],
   );
   const totals = reportTotals(filteredRows);
   const printPaddingCount = (PRINT_ROWS_PER_PAGE - ((filteredRows.length + 1) % PRINT_ROWS_PER_PAGE)) % PRINT_ROWS_PER_PAGE;
