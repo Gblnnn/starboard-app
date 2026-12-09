@@ -828,7 +828,7 @@ export default function SubmitBills() {
             <div className="pc-print-report" style={{ overflowX: "auto" }}>
               <header className="pc-report-heading" style={{ textAlign: "center", marginBottom: "1rem" }}>
                 <h2 style={{ fontWeight: 700 }}>Sohar Star United LLC</h2>
-                <p>Petty Cash {printStatus ? `${printStatus === "pending" ? "Pending" : "Approved"} Bill Submission` : "Bill Submission"} Report</p>
+                <p>Petty Cash Bill Submission Report</p>
                 <p>{moment(reportFrom).format("DD MMM YYYY")} – {moment(reportTo).format("DD MMM YYYY")}</p>
               </header>
               <div className="pc-report-details">
@@ -837,55 +837,59 @@ export default function SubmitBills() {
               {reportRowsForDisplay.length === 0 ? (
                 <p style={{ textAlign: "center", color: "#64748b", padding: "1rem" }}>No bill submissions in this date range.</p>
               ) : (
-                <table className="pc-report-table" style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed", fontSize: "0.63rem" }}>
-                  <colgroup>
-                    <col style={{ width: "4%" }} /><col style={{ width: "9%" }} /><col style={{ width: "10%" }} />
-                    <col style={{ width: "12%" }} /><col style={{ width: "9%" }} /><col style={{ width: "18%" }} />
-                    <col style={{ width: "10%" }} /><col style={{ width: "10%" }} /><col style={{ width: "9%" }} />
-                    <col style={{ width: "9%" }} />
-                  </colgroup>
-                  <thead><tr style={{ background: "#e5e7eb" }}>
-                    {["S/N", "Submission Date", "Submission No.", "Status", "Bill Date", "Bill Details", "Expense Project", "Bill Amount", "Reimbursed", "Outstanding"].map((heading) => (
-                      <th key={heading} style={{ border: "1px solid #111", padding: "0.4rem", textAlign: ["Bill Amount", "Reimbursed", "Outstanding"].includes(heading) ? "right" : "left", whiteSpace: heading === "Bill Date" ? "nowrap" : undefined }}>{heading}</th>
-                    ))}
-                  </tr></thead>
-                  <tbody>
-                    {reportRowsForDisplay.map((submission, index) => (
-                      <Fragment key={submission.id}>
-                        {(submission.bills.length > 0
-                          ? submission.bills
-                          : [{ exp_project_code: null, trans_date: "", particulars: "No bill details", approved_amount: 0 }]
-                        ).map((bill, billIndex) => (
-                          <tr key={`${submission.id}-${billIndex}`}>
-                            <td style={{ border: "1px solid #111", padding: "0.4rem" }}>{billIndex === 0 ? index + 1 : ""}</td>
-                            <td style={{ border: "1px solid #111", padding: "0.4rem" }}>{billIndex === 0 ? moment(submission.submission_date).format("DD MMM YYYY") : ""}</td>
-                            <td style={{ border: "1px solid #111", padding: "0.4rem" }}>{billIndex === 0 ? submission.submission_number : ""}</td>
-                            <td style={{ border: "1px solid #111", padding: "0.4rem" }}>{billIndex === 0 ? statusLabel[submission.status] || submission.status : ""}</td>
-                            <td style={{ border: "1px solid #111", padding: "0.4rem", whiteSpace: "nowrap" }}>{bill.trans_date ? moment(bill.trans_date).format("DD MMM YYYY") : "—"}</td>
-                            <td style={{ border: "1px solid #111", padding: "0.4rem" }}>{bill.particulars}</td>
-                            <td style={{ border: "1px solid #111", padding: "0.4rem" }}>
-                              {bill.exp_project_code || "—"}
+                <>
+                  {reportRowsForDisplay.map((submission, index) => (
+                    <Fragment key={submission.id}>
+                      <div className="pc-report-submission-heading" style={{ border: "1px solid #111", padding: "0.35rem 0.5rem", marginTop: index === 0 ? 0 : "0.5rem" }}>
+                        {index + 1}. {submission.submission_number} - {moment(submission.submission_date).format("DD MMM YYYY")} - {statusLabel[submission.status] || submission.status}
+                      </div>
+                      <table className="pc-report-table" style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed", fontSize: "0.63rem" }}>
+                        <colgroup>
+                          <col style={{ width: "14%" }} /><col style={{ width: "27%" }} /><col style={{ width: "15%" }} />
+                          <col style={{ width: "15%" }} /><col style={{ width: "14%" }} /><col style={{ width: "15%" }} />
+                        </colgroup>
+                        <thead><tr style={{ background: "#e5e7eb" }}>
+                          {["Bill Date", "Bill Details", "Expense Project", "Bill Amount", "Reimbursed", "Outstanding"].map((heading) => (
+                            <th key={heading} style={{ border: "1px solid #111", padding: "0.4rem", textAlign: ["Bill Amount", "Reimbursed", "Outstanding"].includes(heading) ? "right" : "left", whiteSpace: heading === "Bill Date" ? "nowrap" : undefined }}>{heading}</th>
+                          ))}
+                        </tr></thead>
+                        <tbody>
+                          {(submission.bills.length > 0
+                            ? submission.bills
+                            : [{ exp_project_code: null, trans_date: "", particulars: "No bill details", approved_amount: 0 }]
+                          ).map((bill, billIndex) => (
+                            <tr key={`${submission.id}-${billIndex}`}>
+                              <td style={{ border: "1px solid #111", padding: "0.4rem", whiteSpace: "nowrap" }}>{bill.trans_date ? moment(bill.trans_date).format("DD MMM YYYY") : "—"}</td>
+                              <td style={{ border: "1px solid #111", padding: "0.4rem" }}>{bill.particulars}</td>
+                              <td style={{ border: "1px solid #111", padding: "0.4rem" }}>{bill.exp_project_code || "—"}</td>
+                              <td style={{ border: "1px solid #111", padding: "0.4rem", textAlign: "right" }}>{bill.approved_amount.toFixed(3)}</td>
+                              <td style={{ border: "1px solid #111", padding: "0.4rem", textAlign: "right" }}>—</td>
+                              <td style={{ border: "1px solid #111", padding: "0.4rem", textAlign: "right" }}>—</td>
+                            </tr>
+                          ))}
+                          <tr>
+                            <td colSpan={3} style={{ border: "1px solid #111", padding: "0.4rem", textAlign: "right", fontWeight: 700 }}>
+                              Submission Total — {submission.submission_number}
                             </td>
-                            <td style={{ border: "1px solid #111", padding: "0.4rem", textAlign: "right" }}>{bill.approved_amount.toFixed(3)}</td>
-                            <td style={{ border: "1px solid #111", padding: "0.4rem", textAlign: "right" }}>—</td>
-                            <td style={{ border: "1px solid #111", padding: "0.4rem", textAlign: "right" }}>—</td>
+                            <td style={{ border: "1px solid #111", padding: "0.4rem", textAlign: "right", fontWeight: 700 }}>{formatOMR(submission.approved_amount)}</td>
+                            <td style={{ border: "1px solid #111", padding: "0.4rem", textAlign: "right", fontWeight: 700 }}>{formatOMR(submission.reimbursed_amount)}</td>
+                            <td style={{ border: "1px solid #111", padding: "0.4rem", textAlign: "right", fontWeight: 700 }}>{formatOMR(submission.outstanding)}</td>
                           </tr>
-                        ))}
-                        <tr>
-                          <td colSpan={7} style={{ border: "1px solid #111", padding: "0.4rem", textAlign: "right", fontWeight: 700 }}>
-                            Submission Total — {submission.submission_number}
-                          </td>
-                          <td style={{ border: "1px solid #111", padding: "0.4rem", textAlign: "right", fontWeight: 700 }}>{formatOMR(submission.approved_amount)}</td>
-                          <td style={{ border: "1px solid #111", padding: "0.4rem", textAlign: "right", fontWeight: 700 }}>{formatOMR(submission.reimbursed_amount)}</td>
-                          <td style={{ border: "1px solid #111", padding: "0.4rem", textAlign: "right", fontWeight: 700 }}>{formatOMR(submission.outstanding)}</td>
-                        </tr>
-                      </Fragment>
-                    ))}
-                    <tr><td colSpan={9} style={{ border: "1px solid #111", padding: "0.4rem", textAlign: "right", fontWeight: 700 }}>Total Outstanding</td>
+                        </tbody>
+                      </table>
+                    </Fragment>
+                  ))}
+                  <table className="pc-report-table pc-report-total" style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed", fontSize: "0.63rem" }}>
+                    <colgroup>
+                      <col style={{ width: "14%" }} /><col style={{ width: "27%" }} /><col style={{ width: "15%" }} />
+                      <col style={{ width: "15%" }} /><col style={{ width: "14%" }} /><col style={{ width: "15%" }} />
+                    </colgroup>
+                    <tbody><tr>
+                      <td colSpan={5} style={{ border: "1px solid #111", padding: "0.4rem", textAlign: "right", fontWeight: 700 }}>Total Outstanding</td>
                       <td style={{ border: "1px solid #111", padding: "0.4rem", textAlign: "right", fontWeight: 700 }}>{formatOMR(reportRowsForDisplay.reduce((total, submission) => total + submission.outstanding, 0))}</td>
-                    </tr>
-                  </tbody>
-                </table>
+                    </tr></tbody>
+                  </table>
+                </>
               )}
               <div className="pc-report-signatures" style={{ display: "flex", justifyContent: "space-between", gap: "1rem", marginTop: "1.25rem" }}>
                 <div><div>Prepared By (Custodian)</div>{reportCustodians.map((custodian) => <div key={custodian}>{custodian}</div>)}</div>
@@ -908,7 +912,8 @@ export default function SubmitBills() {
         body.pc-print-mode .pc-report-details { margin-bottom: 6px; font-size: 0.63rem; }
         body.pc-print-mode .pc-report-table th, body.pc-print-mode .pc-report-table td { padding: 2px 3px !important; overflow-wrap: anywhere; }
         body.pc-print-mode .pc-report-table thead { display: table-header-group; }
-        body.pc-print-mode .pc-report-table tr, body.pc-print-mode .pc-report-signatures { break-inside: avoid; }
+        body.pc-print-mode .pc-report-submission-heading { margin-top: 4px !important; break-after: avoid; }
+        body.pc-print-mode .pc-report-table tr, body.pc-print-mode .pc-report-submission-heading, body.pc-print-mode .pc-report-signatures { break-inside: avoid; }
         body.pc-print-mode .pc-report-signatures { font-size: 10px; }
       }`}</style>
     </motion.div>
