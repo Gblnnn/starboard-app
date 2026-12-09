@@ -372,9 +372,82 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
     if (columnIndex === 0) return 52;
     if (columnIndex === 1) return 90;
     if (columnIndex === 2) return 170;
-    if (columnIndex >= columnCount - 6) return 68;
+    if (columnIndex >= columnCount - 7) return 68;
     return 44;
   };
+
+  const monthlyReportColumnStyle = (columnIndex: number, columnCount: number, headerRow?: number) => {
+    const width = monthlyReportColumnWidth(columnIndex, columnCount);
+    const style: { width: string; minWidth: string; position?: 'sticky'; left?: string; right?: string; top?: string } = {
+      width: `${width}px`,
+      minWidth: `${width}px`,
+    };
+    if (columnIndex < 3) {
+      style.position = 'sticky';
+      style.left = `${Array.from({ length: columnIndex }, (_, index) => monthlyReportColumnWidth(index, columnCount)).reduce((total, current) => total + current, 0)}px`;
+    } else if (columnIndex >= columnCount - 7) {
+      style.position = 'sticky';
+      style.right = `${Array.from({ length: columnCount - columnIndex - 1 }, (_, index) => monthlyReportColumnWidth(columnIndex + index + 1, columnCount)).reduce((total, current) => total + current, 0)}px`;
+    }
+    if (headerRow !== undefined) style.top = `${headerRow === 0 ? 0 : 25}px`;
+    return style;
+  };
+
+  const monthlyReportSummary = useMemo(() => {
+    if (!monthlyReportViewRows) return null;
+    const columnCount = monthlyReportViewRows[5]?.length ?? 0;
+    const daysCount = Math.max(0, columnCount - 10);
+    const dataRows = monthlyReportViewRows.slice(7).filter((row) => typeof row[0] === 'number');
+    const toMinutes = (value: string | number | undefined): number => {
+      const hours = Number(value);
+      if (!Number.isFinite(hours)) return 0;
+      return Math.floor(hours) * 60 + Math.round((hours - Math.floor(hours)) * 100);
+    };
+    const fromMinutes = (minutes: number): number => {
+      const totalMinutes = Math.max(0, Math.round(minutes));
+      return Math.floor(totalMinutes / 60) + (totalMinutes % 60) / 100;
+    };
+    const totalAt = (offset: number) => dataRows.reduce(
+      (total, row) => total + Number(row[3 + daysCount + offset] || 0),
+      0,
+    );
+    const totalMinutesAt = (offset: number) => dataRows.reduce(
+      (total, row) => total + toMinutes(row[3 + daysCount + offset]),
+      0,
+    );
+    const normalHours = fromMinutes(totalMinutesAt(0));
+    const overtimeHours = fromMinutes(totalMinutesAt(1));
+    const totalHours = fromMinutes(totalMinutesAt(2));
+    const present = totalAt(3);
+    const absent = totalAt(4);
+    const attendanceDays = present + absent;
+    const presentPercent = attendanceDays ? (present / attendanceDays) * 100 : 0;
+    const totalRow: (string | number)[] = [
+      'Totals',
+      '',
+      '',
+      ...Array.from({ length: daysCount }, () => ''),
+      normalHours,
+      overtimeHours,
+      totalHours,
+      present,
+      absent,
+      totalAt(5),
+      totalAt(6),
+    ];
+    return {
+      employeeCount: dataRows.length,
+      normalHours,
+      overtimeHours,
+      totalHours,
+      present,
+      absent,
+      presentPercent,
+      absentPercent: attendanceDays ? 100 - presentPercent : 0,
+      totalRow,
+      columnCount,
+    };
+  }, [monthlyReportViewRows]);
 
   useLayoutEffect(() => {
     const scrollElement = monthlyReportTableScrollRef.current;
@@ -1554,20 +1627,59 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
             <button type="button" onClick={() => setMonthlyReportViewRows(null)} className="rounded-md border border-slate-200 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50">Close</button>
           </header>
           <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden p-4">
-            <div className="mb-4 shrink-0 space-y-1 text-sm text-slate-700">
-              {monthlyReportViewRows.slice(0, 4).map((row, index) => <p key={`monthly-report-meta-${index}`} className={index === 0 ? 'text-lg font-bold text-slate-900' : ''}>{String(row[0] ?? '')}</p>)}
+              <div className="mb-4 flex shrink-0 flex-wrap items-start justify-between gap-4">
+                <div className="min-w-[220px] space-y-1 text-left text-sm text-slate-700">
+                  {monthlyReportViewRows.slice(0, 4).map((row, index) => <p key={`monthly-report-meta-${index}`} className={`text-left ${index === 0 ? 'text-lg font-bold text-slate-900' : ''}`}>{String(row[0] ?? '')}</p>)}
+                </div>
+                {monthlyReportSummary && <div className="flex flex-wrap items-stretch gap-2">
+                  {[
+                    ['Employees', String(monthlyReportSummary.employeeCount)],
+                    ['Normal Hours', monthlyReportSummary.normalHours.toFixed(2)],
+                    ['OT Hours', monthlyReportSummary.overtimeHours.toFixed(2)],
+                    ['Total Hours', monthlyReportSummary.totalHours.toFixed(2)],
+                  ].map(([label, value]) => <div key={label} className="flex min-w-[112px] flex-col justify-center rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-sm">
+                    <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500">{label}</span>
+                    <span className="mt-1 text-lg font-semibold tabular-nums text-slate-900">{value}</span>
+                  </div>)}
+                  <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-sm">
+                    <div
+                      role="img"
+                      aria-label={`Present ${monthlyReportSummary.presentPercent.toFixed(1)} percent, absent ${monthlyReportSummary.absentPercent.toFixed(1)} percent`}
+                      className="h-10 w-10 shrink-0 rounded-full"
+                      style={{ background: `conic-gradient(#0f766e 0% ${monthlyReportSummary.presentPercent}%, #f43f5e ${monthlyReportSummary.presentPercent}% 100%)` }}
+                    />
+                    <div className="text-[10px] leading-4 text-slate-600">
+                      <p className="font-semibold text-slate-800">Attendance</p>
+                      <p>Present {monthlyReportSummary.presentPercent.toFixed(1)}% ({monthlyReportSummary.present})</p>
+                      <p>Absent {monthlyReportSummary.absentPercent.toFixed(1)}% ({monthlyReportSummary.absent})</p>
+                    </div>
+                  </div>
+                </div>}
             </div>
-            <div ref={monthlyReportTableScrollRef} dir="ltr" className="min-h-0 min-w-0 w-full flex-1 overflow-x-scroll overflow-y-auto rounded-lg border border-slate-200">
-              <table className="ml-0 mr-auto w-max min-w-max border-collapse text-[11px]">
-                <thead className="sticky top-0 z-10">
-                  {monthlyReportViewRows.slice(5, 7).map((row, rowIndex) => <tr key={`monthly-report-heading-${rowIndex}`} className={rowIndex === 0 ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'}>
-                    {row.map((value, columnIndex) => <th key={`monthly-report-heading-${rowIndex}-${columnIndex}`} style={{ width: `${monthlyReportColumnWidth(columnIndex, row.length)}px`, minWidth: `${monthlyReportColumnWidth(columnIndex, row.length)}px` }} className={`whitespace-nowrap border border-slate-200 px-1 py-1 text-left font-semibold ${rowIndex === 0 ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'}`}>{String(value ?? '')}</th>)}
+              <div ref={monthlyReportTableScrollRef} dir="ltr" style={{ maxWidth: '1448px' }} className="min-h-0 min-w-0 w-full flex-1 overflow-x-auto overflow-y-auto rounded-lg border border-slate-200">
+                <table className="ml-0 mr-auto w-max min-w-max border-separate border-spacing-0 text-[11px]">
+                  <thead className="sticky top-0 z-20">
+                    {monthlyReportViewRows.slice(5, 7).map((row, rowIndex) => <tr key={`monthly-report-heading-${rowIndex}`} className={rowIndex === 0 ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'}>
+                      {row.map((value, columnIndex) => {
+                        const pinned = columnIndex < 3 || columnIndex >= row.length - 7;
+                        return <th key={`monthly-report-heading-${rowIndex}-${columnIndex}`} style={monthlyReportColumnStyle(columnIndex, row.length, rowIndex)} className={`whitespace-nowrap border border-slate-200 px-1 py-1 text-left font-semibold ${pinned ? 'z-30' : ''} ${rowIndex === 0 ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'}`}>{String(value ?? '')}</th>;
+                      })}
                   </tr>)}
                 </thead>
                 <tbody>
-                  {monthlyReportViewRows.slice(7).map((row, rowIndex) => <tr key={`monthly-report-row-${String(row[0])}-${rowIndex}`} className="even:bg-slate-50">
-                    {row.map((value, columnIndex) => <td key={`monthly-report-cell-${rowIndex}-${columnIndex}`} style={{ width: `${monthlyReportColumnWidth(columnIndex, row.length)}px`, minWidth: `${monthlyReportColumnWidth(columnIndex, row.length)}px` }} className={`whitespace-nowrap border border-slate-200 ${columnIndex < 2 ? 'px-2 py-1.5 font-medium text-slate-800' : 'px-1 py-1 text-slate-700'} ${typeof value === 'number' ? 'text-right tabular-nums' : 'text-left'}`}>{typeof value === 'number' && columnIndex > 0 && columnIndex < row.length - 4 ? value.toFixed(2) : String(value ?? '')}</td>)}
-                  </tr>)}
+                    {monthlyReportViewRows.slice(7).map((row, rowIndex) => <tr key={`monthly-report-row-${String(row[0])}-${rowIndex}`} className="group">
+                      {row.map((value, columnIndex) => {
+                        const pinned = columnIndex < 3 || columnIndex >= row.length - 7;
+                        return <td key={`monthly-report-cell-${rowIndex}-${columnIndex}`} style={monthlyReportColumnStyle(columnIndex, row.length)} className={`whitespace-nowrap border border-slate-200 ${pinned ? `sticky z-10 group-hover:bg-teal-50 ${rowIndex % 2 ? 'bg-slate-50' : 'bg-white'}` : rowIndex % 2 ? 'bg-slate-50' : 'bg-white'} ${columnIndex < 2 ? 'px-2 py-1.5 font-medium text-slate-800' : 'px-1 py-1 text-slate-700'} ${typeof value === 'number' ? 'text-right tabular-nums' : 'text-left'}`}>{typeof value === 'number' && columnIndex > 0 && columnIndex < row.length - 4 ? value.toFixed(2) : String(value ?? '')}</td>;
+                      })}
+                    </tr>)}
+                    {monthlyReportSummary && monthlyReportSummary.employeeCount > 0 && <tr className="group font-semibold text-slate-900">
+                      {monthlyReportSummary.totalRow.map((value, columnIndex) => {
+                        const pinned = columnIndex < 3 || columnIndex >= monthlyReportSummary.columnCount - 7;
+                        return <td key={`monthly-report-total-${columnIndex}`} style={monthlyReportColumnStyle(columnIndex, monthlyReportSummary.columnCount)} className={`whitespace-nowrap border border-slate-300 bg-slate-100 ${pinned ? 'sticky z-10' : ''} ${columnIndex < 2 ? 'px-2 py-1.5' : 'px-1 py-1'} ${typeof value === 'number' ? 'text-right tabular-nums' : 'text-left'}`}>{typeof value === 'number' && columnIndex > 0 && columnIndex < monthlyReportSummary.totalRow.length - 4 ? value.toFixed(2) : String(value ?? '')}</td>;
+                      })}
+                    </tr>}
+                    {!monthlyReportViewRows.slice(7).some((row) => typeof row[0] === 'number') && <tr><td colSpan={monthlyReportViewRows[5]?.length ?? 1} className="border border-slate-200 px-3 py-12 text-center text-slate-400">No records found</td></tr>}
                 </tbody>
               </table>
             </div>
