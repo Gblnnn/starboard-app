@@ -189,9 +189,29 @@ export default function Approvals() {
       .select("*, petty_cash_expense_category(category_name)")
       .eq("submission_id", submissionId)
       .order("trans_date");
+    const expenseProjectCodes = [...new Set(
+      (data || [])
+        .map((transaction) => transaction.exp_project_code)
+        .filter((code): code is string => Boolean(code)),
+    )];
+    const projectNames = new Map<string, string>();
+    if (expenseProjectCodes.length > 0) {
+      const { data: projects, error } = await supabase
+        .from("projects")
+        .select("project_code, project_name")
+        .in("project_code", expenseProjectCodes);
+      if (error) {
+        toast.error(error.message || "Failed to load expense project names");
+      } else {
+        for (const project of projects || []) {
+          projectNames.set(project.project_code, project.project_name || "");
+        }
+      }
+    }
     const rows = (data || []).map((r: any) => ({
       ...r,
       category_name: r.petty_cash_expense_category?.category_name || "",
+      exp_project_name: r.exp_project_code ? projectNames.get(r.exp_project_code) || "" : "",
     }));
     setSubLines((prev) => ({ ...prev, [submissionId]: rows }));
   };
@@ -804,7 +824,10 @@ export default function Approvals() {
                                   <div>
                                     <p style={{ fontSize: "0.8rem", fontWeight: 600 }}>{l.category_name}</p>
                                     <p style={{ fontSize: "0.7rem", color: "#64748b" }}>{moment(l.trans_date).format("DD MMM")} · {l.particulars}</p>
-                                    <p style={{ fontSize: "0.7rem", color: "#64748b" }}>Expense project: {l.exp_project_code || "—"}</p>
+                                    <p style={{ fontSize: "0.7rem", color: "#64748b" }}>
+                                      Expense project: {l.exp_project_code || "—"}
+                                      {l.exp_project_name ? ` — ${l.exp_project_name}` : ""}
+                                    </p>
                                     {l.fuel_log_id && <span style={{ fontSize: "0.66rem", background: "#d9770615", color: "#d97706", padding: "0.1rem 0.4rem", borderRadius: "0.3rem", fontWeight: 600 }}>Fuel Bill</span>}
                                   </div>
                                   <div style={{ textAlign: "right" }}>
