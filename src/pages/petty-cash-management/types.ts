@@ -124,6 +124,7 @@ export interface PettyCashTransaction {
   updated_at: string;
   // Joined
   category_name?: string;
+  exp_project_name?: string;
 }
 
 export interface PettyCashReimbursementPayment {
