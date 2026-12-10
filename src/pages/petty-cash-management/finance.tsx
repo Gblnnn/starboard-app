@@ -258,7 +258,9 @@ export default function Finance() {
                       <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.5rem" }}>
                         <div>
                           <p style={{ fontWeight: 700 }}>{req.request_number}</p>
-                          <p style={{ fontSize: "0.72rem", color: "#64748b" }}>{req.project_code} · {req.emp_id}{req.custodian_name ? ` · ${req.custodian_name}` : ""} · {moment(req.request_date).format("DD MMM YYYY")}</p>
+                          <p style={{ fontSize: "0.72rem", color: "#64748b" }}>
+                            {req.project_code} · Custodian: {req.custodian_name ? `${req.custodian_name} (${req.emp_id})` : req.emp_id} · {moment(req.request_date).format("DD MMM YYYY")}
+                          </p>
                         </div>
                         {PILL(statusColor[req.status] || "#64748b", statusLabel[req.status])}
                       </div>
@@ -424,7 +426,7 @@ function ReimbursementCard({ reimbursement, onPay }: { reimbursement: Reimbursem
           <div>
             <p style={{ fontWeight: 700 }}>{reimbursement.submission_number}</p>
             <p style={{ fontSize: "0.72rem", color: "#64748b" }}>
-              {reimbursement.project_code} · {reimbursement.emp_id}{reimbursement.custodian_name ? ` · ${reimbursement.custodian_name}` : ""} · {moment(reimbursement.petty_cash_approval_date).format("DD MMM YYYY")}
+              {reimbursement.project_code} · Custodian: {reimbursement.custodian_name ? `${reimbursement.custodian_name} (${reimbursement.emp_id})` : reimbursement.emp_id} · {moment(reimbursement.petty_cash_approval_date).format("DD MMM YYYY")}
             </p>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", fontWeight: 700, color: "#dc2626", whiteSpace: "nowrap" }}>
