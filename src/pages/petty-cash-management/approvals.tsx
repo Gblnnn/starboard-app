@@ -180,21 +180,6 @@ export default function Approvals() {
   useEffect(() => {
     loadPendingRequests();
     loadPendingSubmissions();
-    const intervalId = window.setInterval(() => {
-      void loadPendingRequests();
-      void loadPendingSubmissions();
-    }, 15000);
-    const refreshWhenVisible = () => {
-      if (document.visibilityState === "visible") {
-        void loadPendingRequests();
-        void loadPendingSubmissions();
-      }
-    };
-    document.addEventListener("visibilitychange", refreshWhenVisible);
-    return () => {
-      window.clearInterval(intervalId);
-      document.removeEventListener("visibilitychange", refreshWhenVisible);
-    };
   }, [loadPendingRequests, loadPendingSubmissions]);
 
   const loadSubLines = async (submissionId: number) => {
@@ -907,7 +892,7 @@ export default function Approvals() {
             initial={{ y: 50, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             style={{
-              background: "var(--background, #fff)",
+              background: "#fff",
               borderRadius: "1.25rem 1.25rem 0 0",
               padding: "1.5rem",
               width: "100%",
