@@ -44,6 +44,19 @@ const INPUT_STYLE: React.CSSProperties = {
   boxSizing: "border-box",
 };
 
+async function loadCustodianNames(empIds: string[]): Promise<Record<string, string>> {
+  const uniqueIds = [...new Set(empIds)];
+  if (uniqueIds.length === 0) return {};
+
+  const { data, error } = await supabase
+    .from("employees")
+    .select("emp_id, name")
+    .in("emp_id", uniqueIds);
+  if (error) throw error;
+
+  return Object.fromEntries((data || []).map((employee) => [employee.emp_id, employee.name || ""]));
+}
+
 export default function Approvals() {
   const { userData } = useAuth();
   const empId = userData?.emp_id ? String(userData.emp_id) : null;
@@ -95,6 +108,7 @@ export default function Approvals() {
   const loadPendingRequests = useCallback(async () => {
     setLoadingReq(true);
     try {
+      let requests: PettyCashRequest[] = [];
       if (isAdmin) {
         const { data, error } = await supabase
           .from("petty_cash_request")
@@ -102,13 +116,16 @@ export default function Approvals() {
           .in("status", ["pending_verification", "pending_approval"])
           .order("request_date", { ascending: true });
         if (error) throw error;
-        setPendingRequests(data || []);
+        requests = data || [];
       } else if (empId) {
-        const { requests } = await loadAssignedPendingApprovals(empId);
-        setPendingRequests(requests);
-      } else {
-        setPendingRequests([]);
+        const assigned = await loadAssignedPendingApprovals(empId);
+        requests = assigned.requests;
       }
+      const custodianNames = await loadCustodianNames(requests.map((request) => request.emp_id));
+      setPendingRequests(requests.map((request) => ({
+        ...request,
+        custodian_name: custodianNames[request.emp_id] || "",
+      })));
     } catch (err: any) {
       toast.error(err?.message || "Failed to load pending requests");
     } finally {
@@ -145,9 +162,11 @@ export default function Approvals() {
             (totals.get(transaction.submission_id) || 0) + Number(transaction.exp_amount),
           );
         }
+        const custodianNames = await loadCustodianNames(submissions.map((submission) => submission.emp_id));
         submissions = submissions.map((submission) => ({
           ...submission,
           total_claimed: totals.get(submission.id) || 0,
+          custodian_name: custodianNames[submission.emp_id] || "",
         }));
       }
       setPendingSubmissions(submissions);
@@ -605,7 +624,7 @@ export default function Approvals() {
                     <div>
                       <p style={{ fontWeight: 700 }}>{req.request_number}</p>
                       <p style={{ fontSize: "0.72rem", color: "#64748b" }}>
-                        {req.project_code} · {req.emp_id} · {moment(req.request_date).format("DD MMM YYYY")}
+                        {req.project_code} · Custodian: {req.custodian_name ? `${req.custodian_name} (${req.emp_id})` : req.emp_id} · {moment(req.request_date).format("DD MMM YYYY")}
                       </p>
                     </div>
                     {PILL(statusColor[req.status] || "#64748b", statusLabel[req.status])}
@@ -768,7 +787,7 @@ export default function Approvals() {
                             <span style={{ flexShrink: 0, fontWeight: 700, fontSize: "0.9rem" }}>{formatOMR(totalClaimed)}</span>
                           </div>
                           <p style={{ fontSize: "0.72rem", color: "#64748b", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                            {sub.project_code} · {sub.emp_id} · {moment(sub.submission_date).format("DD MMM YYYY")}
+                            {sub.project_code} · Custodian: {sub.custodian_name ? `${sub.custodian_name} (${sub.emp_id})` : sub.emp_id} · {moment(sub.submission_date).format("DD MMM YYYY")}
                           </p>
                           <div style={{ marginTop: "0.2rem" }}>
                             {PILL(statusColor[sub.status] || "#64748b", statusLabel[sub.status])}
