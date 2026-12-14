@@ -263,9 +263,14 @@ const calculateOvertime = (
   date: string,
   status: string,
   normalWorkHoursByProject: Record<string, number>,
+  breakHoursByProject: Record<string, number>,
 ): number => {
-  const workedMinutes = getWorkedMinutes(punchIn, punchOut);
-  if (workedMinutes <= 0) return 0;
+  const grossWorkedMinutes = getWorkedMinutes(punchIn, punchOut);
+  if (grossWorkedMinutes <= 0) return 0;
+
+  const breakHours = breakHoursByProject[projectCode];
+  const breakMinutes = Number.isFinite(breakHours) ? breakHours * 60 : 60;
+  const workedMinutes = Math.max(0, grossWorkedMinutes - breakMinutes);
 
   const dateParts = date.split('-').map(Number);
   const weekday = new Date(dateParts[0], dateParts[1] - 1, dateParts[2]).getDay();
@@ -284,7 +289,7 @@ const calculateOvertime = (
   return roundOvertimeToHalfHour(overtimeMinutes);
 };
 
-const calculateTotalHours = (punchIn: string, punchOut: string) => {
+const calculateTotalHours = (punchIn: string, punchOut: string, breakHours = 1) => {
   if (!punchIn || !punchOut) return '—';
   try {
     const [inH, inM] = punchIn.split(':').map(Number);
@@ -292,8 +297,7 @@ const calculateTotalHours = (punchIn: string, punchOut: string) => {
     if (isNaN(inH) || isNaN(inM) || isNaN(outH) || isNaN(outM)) return '—';
     let diffMin = (outH * 60 + outM) - (inH * 60 + inM);
     if (diffMin < 0) diffMin += 24 * 60;
-    // Deduct 1 hour (60 minutes) for lunch break
-    diffMin = Math.max(0, diffMin - 60);
+    diffMin = Math.max(0, diffMin - breakHours * 60);
     const hrs = Math.floor(diffMin / 60);
     const mins = diffMin % 60;
     const formattedHrs = String(hrs).padStart(2, '0');
@@ -1244,6 +1248,7 @@ export default function TimesheetFinalizer({
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [normalWorkHoursByProject, setNormalWorkHoursByProject] = useState<Record<string, number>>({});
+  const [breakHoursByProject, setBreakHoursByProject] = useState<Record<string, number>>({});
   const [rows, setRows] = useState<Record<string, TimesheetRow>>({});
   const initialRowsRef = useRef<Record<string, TimesheetRow>>({});
   const [isLocked, setIsLocked] = useState(false);
@@ -1532,7 +1537,7 @@ export default function TimesheetFinalizer({
         supabase.from('v_employee_latest_project').select('emp_id, current_project'),
         supabase.from('punches').select('*').gte('punch_time', start).lte('punch_time', end).order('punch_time', { ascending: true }),
         supabase.from('transfers').select('emp_id, transfer_date, from_project, to_project, created_at').order('transfer_date', { ascending: false }),
-        supabase.from('project_timing_break').select('project_code, normal_work_hours').eq('month', `${date.slice(0, 7)}-01`)
+        supabase.from('project_timing_break').select('project_code, normal_work_hours, break_hours').eq('month', `${date.slice(0, 7)}-01`)
       ]);
 
       if (empErr) throw empErr;
@@ -1549,6 +1554,12 @@ export default function TimesheetFinalizer({
           .map((row: any) => [row.project_code, Number(row.normal_work_hours)])
       ) as Record<string, number>;
       setNormalWorkHoursByProject(normalWorkHoursMap);
+      const breakHoursMap = Object.fromEntries(
+        (timingBreakData || [])
+          .filter((row: any) => row.project_code && Number.isFinite(Number(row.break_hours)))
+          .map((row: any) => [row.project_code, Number(row.break_hours)])
+      ) as Record<string, number>;
+      setBreakHoursByProject(breakHoursMap);
 
       const assignedProjMap: Record<string, string> = {};
       if (latestProjData) {
@@ -1878,6 +1889,7 @@ export default function TimesheetFinalizer({
               date,
               guessed.status,
               normalWorkHoursMap,
+              breakHoursMap,
             );
             if (guessed.overtime > 0) {
               guessed.status = 'present with OT';
@@ -2594,6 +2606,7 @@ export default function TimesheetFinalizer({
           date,
           updated.status,
           normalWorkHoursByProject,
+          breakHoursByProject,
         );
         if (updated.status !== 'holiday' && updated.overtime > 0) {
           updated.status = 'present with OT';
@@ -2726,7 +2739,7 @@ export default function TimesheetFinalizer({
             } else {
               const projCode = updated.project_code || (emp ? employeeAssignedProjects[emp.emp_id] : '') || '';
               updated.overtime = emp?.emp_type !== 'staff'
-                ? calculateOvertime(updated.punch_in, updated.punch_out, projCode, date, statusVal, normalWorkHoursByProject)
+                ? calculateOvertime(updated.punch_in, updated.punch_out, projCode, date, statusVal, normalWorkHoursByProject, breakHoursByProject)
                 : 0;
             }
           } else if (statusVal === 'holiday') {
@@ -2737,7 +2750,7 @@ export default function TimesheetFinalizer({
           const emp = employeesMap[userId];
           const projCode = updated.project_code || (emp ? employeeAssignedProjects[emp.emp_id] : '') || '';
           updated.overtime = emp?.emp_type !== 'staff'
-            ? calculateOvertime(updated.punch_in, updated.punch_out, projCode, date, 'holiday', normalWorkHoursByProject)
+            ? calculateOvertime(updated.punch_in, updated.punch_out, projCode, date, 'holiday', normalWorkHoursByProject, breakHoursByProject)
             : 0;
           } else if (statusVal === 'weekend') {
           // Weekend: clear punch times and OT, do not populate from project master
