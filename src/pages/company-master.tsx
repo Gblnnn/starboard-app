@@ -103,8 +103,8 @@ export default function CompanyMaster() {
 
   return (
     <section className="space-y-5">
-      <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <label className="w-full max-w-sm text-sm font-medium text-slate-700">
+      <div className="flex w-full items-center rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <label className="w-full text-sm font-medium text-slate-700">
           Search company name
           <Input
             className="mt-1"
