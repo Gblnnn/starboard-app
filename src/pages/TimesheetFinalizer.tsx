@@ -1542,7 +1542,8 @@ export default function TimesheetFinalizer({
         { data: punchesData, error: punchErr },
         { data: transfersData, error: transfersErr },
         { data: timingBreakData, error: timingBreakErr },
-        { data: companyData, error: companyErr }
+        { data: companyData, error: companyErr },
+        { data: hourlyProjectData, error: hourlyProjectErr }
       ] = await Promise.all([
         supabase.from('employees').select('id, device_user_id, name, department, emp_id, emp_type, nationality').or('status.ilike.active,status.is.null').order('name'),
         supabase.from('projects').select('project_code, project_name, project_in_time, project_out_time, project_location, focal_point_email, approver_email').order('project_code'),
@@ -1551,7 +1552,8 @@ export default function TimesheetFinalizer({
         supabase.from('punches').select('*').gte('punch_time', start).lte('punch_time', end).order('punch_time', { ascending: true }),
         supabase.from('transfers').select('emp_id, transfer_date, from_project, to_project, created_at').order('transfer_date', { ascending: false }),
         supabase.from('project_timing_break').select('project_code, normal_work_hours, break_hours').eq('month', `${date.slice(0, 7)}-01`),
-        supabase.from('company_master').select('num_code, ot_eligible')
+        supabase.from('company_master').select('num_code, ot_eligible'),
+        supabase.from('hourly_tm_project_config').select('project_code')
       ]);
 
       if (empErr) throw empErr;
@@ -1562,6 +1564,7 @@ export default function TimesheetFinalizer({
       if (transfersErr) throw transfersErr;
       if (timingBreakErr) throw timingBreakErr;
       if (companyErr) throw companyErr;
+      if (hourlyProjectErr) throw hourlyProjectErr;
 
       const normalWorkHoursMap = Object.fromEntries(
         (timingBreakData || [])
@@ -1706,7 +1709,13 @@ export default function TimesheetFinalizer({
         }
       }
 
-      const filteredEmployees = isFocalFilteredLocal
+      const hourlyProjectCodes = new Set(
+        (hourlyProjectData || [])
+          .map((row: any) => String(row.project_code || '').trim())
+          .filter(Boolean)
+      );
+
+      let filteredEmployees = isFocalFilteredLocal
         ? (empData || []).filter(emp => {
           const hasProjectMatch = emp.emp_id && assignedProjMap[emp.emp_id] && focalProjectCodesLocal.includes(assignedProjMap[emp.emp_id]);
           if (hasProjectMatch) return true;
@@ -1726,6 +1735,11 @@ export default function TimesheetFinalizer({
             return empProjCode && approverProjectCodesLocal.includes(empProjCode);
           })
           : (empData || []);
+
+      filteredEmployees = filteredEmployees.filter(emp => {
+        const empProjCode = emp.emp_id ? assignedProjMap[emp.emp_id] : '';
+        return !empProjCode || !hourlyProjectCodes.has(empProjCode);
+      });
 
       const filteredProjects = isFocalFilteredLocal
         ? (projData || []).filter(p => focalProjectCodesLocal.includes(p.project_code))
@@ -1814,6 +1828,15 @@ export default function TimesheetFinalizer({
         : isApproverFilteredLocal
           ? (existingRows || []).filter(row => row.project_code && approverProjectCodesLocal.includes(row.project_code))
           : (existingRows || []);
+
+      filteredEmployees = filteredEmployees.filter(emp => {
+        const empProjCode = emp.emp_id ? assignedProjMap[emp.emp_id] : '';
+        if (empProjCode && hourlyProjectCodes.has(empProjCode)) return false;
+
+        const existingRow = filteredExistingRows.find(row => row.employee_code === emp.device_user_id);
+        return !existingRow?.project_code || !hourlyProjectCodes.has(existingRow.project_code);
+      });
+      setEmployees(filteredEmployees);
 
       // Calculate global lock: locked if all employees have a matching timesheet database record
       // Calculate global lock: finalized records, or a fully approved holiday/weekend day, are locked.
