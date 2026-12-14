@@ -21,6 +21,11 @@ export default function CompanyMaster() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [updatingCompanyId, setUpdatingCompanyId] = useState<number | null>(null);
+  const [search, setSearch] = useState("");
+
+  const filteredCompanies = companies.filter((company) =>
+    company.company_name.toLowerCase().includes(search.trim().toLowerCase())
+  );
 
   const loadCompanies = useCallback(async () => {
     setLoading(true);
@@ -98,6 +103,18 @@ export default function CompanyMaster() {
 
   return (
     <section className="space-y-5">
+      <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <label className="w-full max-w-sm text-sm font-medium text-slate-700">
+          Search company name
+          <Input
+            className="mt-1"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search companies..."
+          />
+        </label>
+      </div>
+
       <form onSubmit={(event) => void createCompany(event)} className="grid gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm md:grid-cols-[minmax(12rem,1fr)_10rem_10rem_auto] md:items-end">
         <label className="text-sm font-medium text-slate-700">
           Company name
@@ -132,9 +149,9 @@ export default function CompanyMaster() {
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr><td className="px-4 py-6 text-slate-500" colSpan={5}>Loading companies…</td></tr>
-            ) : companies.length === 0 ? (
+            ) : filteredCompanies.length === 0 ? (
               <tr><td className="px-4 py-6 text-slate-500" colSpan={5}>No companies found.</td></tr>
-            ) : companies.map((company) => (
+            ) : filteredCompanies.map((company) => (
               <tr key={company.id} className="text-slate-700">
                 <td className="px-4 py-3 font-medium">{company.company_name}</td>
                 <td className="px-4 py-3">{company.alfa_code}</td>
