@@ -256,7 +256,11 @@ const roundOvertimeToHalfHour = (overtimeMinutes: number): number => {
   return roundedMinutes / 60;
 };
 
+const isAutomaticOvertimeEmployee = (employeeUserId: string): boolean =>
+  String(employeeUserId || '').startsWith('11');
+
 const calculateOvertime = (
+  employeeUserId: string,
   punchIn: string,
   punchOut: string,
   projectCode: string,
@@ -265,6 +269,7 @@ const calculateOvertime = (
   normalWorkHoursByProject: Record<string, number>,
   breakHoursByProject: Record<string, number>,
 ): number => {
+  if (!isAutomaticOvertimeEmployee(employeeUserId)) return 0;
   const grossWorkedMinutes = getWorkedMinutes(punchIn, punchOut);
   if (grossWorkedMinutes <= 0) return 0;
 
@@ -1883,6 +1888,7 @@ export default function TimesheetFinalizer({
 
           if (guessed.status === 'present' || guessed.status === 'present with OT') {
             guessed.overtime = calculateOvertime(
+              emp.device_user_id,
               guessed.punch_in,
               guessed.punch_out,
               guessed.project_code,
@@ -2599,17 +2605,20 @@ export default function TimesheetFinalizer({
       if (updated.status === 'present' || updated.status === 'present with OT' || updated.status === 'holiday') {
         const emp = employeesMap[userId];
         const projCode = updated.project_code || (emp ? employeeAssignedProjects[emp.emp_id] : '') || '';
-        updated.overtime = calculateOvertime(
-          updated.punch_in,
-          updated.punch_out,
-          projCode,
-          date,
-          updated.status,
-          normalWorkHoursByProject,
-          breakHoursByProject,
-        );
-        if (updated.status !== 'holiday' && updated.overtime > 0) {
-          updated.status = 'present with OT';
+        if (isAutomaticOvertimeEmployee(userId)) {
+          updated.overtime = calculateOvertime(
+            userId,
+            updated.punch_in,
+            updated.punch_out,
+            projCode,
+            date,
+            updated.status,
+            normalWorkHoursByProject,
+            breakHoursByProject,
+          );
+          if (updated.status !== 'holiday' && updated.overtime > 0) {
+            updated.status = 'present with OT';
+          }
         }
       }
     }
@@ -2739,7 +2748,9 @@ export default function TimesheetFinalizer({
             } else {
               const projCode = updated.project_code || (emp ? employeeAssignedProjects[emp.emp_id] : '') || '';
               updated.overtime = emp?.emp_type !== 'staff'
-                ? calculateOvertime(updated.punch_in, updated.punch_out, projCode, date, statusVal, normalWorkHoursByProject, breakHoursByProject)
+                ? (isAutomaticOvertimeEmployee(userId)
+                  ? calculateOvertime(userId, updated.punch_in, updated.punch_out, projCode, date, statusVal, normalWorkHoursByProject, breakHoursByProject)
+                  : updated.overtime)
                 : 0;
             }
           } else if (statusVal === 'holiday') {
@@ -2750,7 +2761,9 @@ export default function TimesheetFinalizer({
           const emp = employeesMap[userId];
           const projCode = updated.project_code || (emp ? employeeAssignedProjects[emp.emp_id] : '') || '';
           updated.overtime = emp?.emp_type !== 'staff'
-            ? calculateOvertime(updated.punch_in, updated.punch_out, projCode, date, 'holiday', normalWorkHoursByProject, breakHoursByProject)
+            ? (isAutomaticOvertimeEmployee(userId)
+              ? calculateOvertime(userId, updated.punch_in, updated.punch_out, projCode, date, 'holiday', normalWorkHoursByProject, breakHoursByProject)
+              : updated.overtime)
             : 0;
           } else if (statusVal === 'weekend') {
           // Weekend: clear punch times and OT, do not populate from project master
