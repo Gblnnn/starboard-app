@@ -13,6 +13,7 @@ type TimingBreakRow = {
   start_time: string;
   end_time: string;
   break_hours: string;
+  normal_work_hours: string;
   existing: boolean;
 };
 
@@ -42,7 +43,7 @@ export default function ProjectTimingBreak({ embedMode = false }: { embedMode?: 
     try {
       const [{ data: projectData, error: projectError }, { data: breakData, error: breakError }] = await Promise.all([
         supabase.from('projects').select('project_code, project_name').eq('Active_YN', 'Yes').order('project_code'),
-        supabase.from('project_timing_break').select('project_code, month, start_time, end_time, break_hours').eq('month', firstOfMonth(selectedMonth)).order('project_code'),
+        supabase.from('project_timing_break').select('project_code, month, start_time, end_time, break_hours, normal_work_hours').eq('month', firstOfMonth(selectedMonth)).order('project_code'),
       ]);
       if (projectError) throw projectError;
       if (breakError) throw breakError;
@@ -54,6 +55,7 @@ export default function ProjectTimingBreak({ embedMode = false }: { embedMode?: 
         start_time: string | null;
         end_time: string | null;
         break_hours: number | null;
+        normal_work_hours: number | null;
       }>;
       const projectsByCode = new Map(activeProjects.map((project) => [project.project_code, project]));
       savedRows.forEach((row) => projectsByCode.set(row.project_code, { project_code: row.project_code, project_name: null }));
@@ -66,6 +68,7 @@ export default function ProjectTimingBreak({ embedMode = false }: { embedMode?: 
           start_time: displayTime(saved?.start_time || null),
           end_time: displayTime(saved?.end_time || null),
           break_hours: saved?.break_hours === null || saved?.break_hours === undefined ? '' : String(saved.break_hours),
+          normal_work_hours: saved?.normal_work_hours === null || saved?.normal_work_hours === undefined ? '' : String(saved.normal_work_hours),
           existing: Boolean(saved),
         };
       }));
@@ -81,22 +84,24 @@ export default function ProjectTimingBreak({ embedMode = false }: { embedMode?: 
     void loadRows();
   }, [selectedMonth]);
 
-  const updateRow = (projectCode: string, field: keyof Pick<TimingBreakRow, 'start_time' | 'end_time' | 'break_hours'>, value: string) => {
+  const updateRow = (projectCode: string, field: keyof Pick<TimingBreakRow, 'start_time' | 'end_time' | 'break_hours' | 'normal_work_hours'>, value: string) => {
     setRows((currentRows) => currentRows.map((row) => row.project_code === projectCode ? { ...row, [field]: value } : row));
   };
 
   const saveChanges = async () => {
-    const changedRows = rows.filter((row) => row.start_time || row.end_time || row.break_hours);
+    const changedRows = rows.filter((row) => row.start_time || row.end_time || row.break_hours || row.normal_work_hours);
     for (const row of changedRows) {
-      if (!row.start_time || !row.end_time || row.break_hours === '' || !Number.isFinite(Number(row.break_hours)) || Number(row.break_hours) < 0) {
-        toast.error(`Complete start time, end time, and break hours for ${row.project_code}.`);
+      if (!row.start_time || !row.end_time || row.break_hours === '' || row.normal_work_hours === '' ||
+          !Number.isFinite(Number(row.break_hours)) || Number(row.break_hours) < 0 ||
+          !Number.isFinite(Number(row.normal_work_hours)) || Number(row.normal_work_hours) < 0) {
+        toast.error(`Complete start time, end time, break hours, and normal work hours for ${row.project_code}.`);
         return;
       }
     }
 
     setSaving(true);
     try {
-      const clearedCodes = rows.filter((row) => row.existing && !row.start_time && !row.end_time && !row.break_hours).map((row) => row.project_code);
+      const clearedCodes = rows.filter((row) => row.existing && !row.start_time && !row.end_time && !row.break_hours && !row.normal_work_hours).map((row) => row.project_code);
       if (clearedCodes.length) {
         const { error } = await supabase.from('project_timing_break').delete().eq('month', firstOfMonth(selectedMonth)).in('project_code', clearedCodes);
         if (error) throw error;
@@ -110,6 +115,7 @@ export default function ProjectTimingBreak({ embedMode = false }: { embedMode?: 
             start_time: row.start_time,
             end_time: row.end_time,
             break_hours: Number(row.break_hours),
+            normal_work_hours: Number(row.normal_work_hours),
           })),
           { onConflict: 'month,project_code' },
         );
@@ -133,14 +139,14 @@ export default function ProjectTimingBreak({ embedMode = false }: { embedMode?: 
     try {
       const { data, error } = await supabase
         .from('project_timing_break')
-        .select('project_code, start_time, end_time, break_hours')
+        .select('project_code, start_time, end_time, break_hours, normal_work_hours')
         .eq('month', previousMonthDate);
       if (error) throw error;
 
       const previousRows = new Map((data || []).map((row) => [row.project_code, row]));
       let filledCount = 0;
       const updatedRows = rows.map((row) => {
-        if (row.existing || row.start_time || row.end_time || row.break_hours) return row;
+        if (row.existing || row.start_time || row.end_time || row.break_hours || row.normal_work_hours) return row;
         const previous = previousRows.get(row.project_code);
         if (!previous) return row;
 
@@ -150,6 +156,7 @@ export default function ProjectTimingBreak({ embedMode = false }: { embedMode?: 
           start_time: displayTime(previous.start_time),
           end_time: displayTime(previous.end_time),
           break_hours: previous.break_hours === null ? '' : String(previous.break_hours),
+          normal_work_hours: previous.normal_work_hours === null ? '' : String(previous.normal_work_hours),
         };
       });
       setRows(updatedRows);
@@ -196,14 +203,15 @@ export default function ProjectTimingBreak({ embedMode = false }: { embedMode?: 
 
           {loading ? <div className="flex items-center gap-2 py-8 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin" />Loading projects...</div> : rows.length === 0 ? <p className="py-8 text-sm text-slate-500">No active projects or saved timings found.</p> : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[700px] border-collapse text-left text-sm">
-                <thead><tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500"><th className="px-3 py-3">Month</th><th className="px-3 py-3">Project Code</th><th className="px-3 py-3">Start Time</th><th className="px-3 py-3">End Time</th><th className="px-3 py-3">Break Hours</th></tr></thead>
+              <table className="w-full min-w-[850px] border-collapse text-left text-sm">
+                <thead><tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500"><th className="px-3 py-3">Month</th><th className="px-3 py-3">Project Code</th><th className="px-3 py-3">Start Time</th><th className="px-3 py-3">End Time</th><th className="px-3 py-3">Break Hours</th><th className="px-3 py-3">Normal Work Hours</th></tr></thead>
                 <tbody>{rows.map((row) => <tr key={row.project_code} className="border-b border-slate-100 last:border-0">
                   <td className="px-3 py-3 text-slate-600">{row.month}</td>
                   <td className="px-3 py-3 font-medium text-slate-800">{row.project_code}</td>
                   <td className="px-3 py-2"><select value={row.start_time} onChange={(event) => updateRow(row.project_code, 'start_time', event.target.value)} className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm outline-none focus:border-teal-500"><option value="">Select time</option>{timeOptions.map((time) => <option key={time} value={time}>{time}</option>)}</select></td>
                   <td className="px-3 py-2"><select value={row.end_time} onChange={(event) => updateRow(row.project_code, 'end_time', event.target.value)} className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm outline-none focus:border-teal-500"><option value="">Select time</option>{timeOptions.map((time) => <option key={time} value={time}>{time}</option>)}</select></td>
                   <td className="px-3 py-2"><input type="number" min="0" step="0.01" value={row.break_hours} onChange={(event) => updateRow(row.project_code, 'break_hours', event.target.value)} className="h-9 w-full rounded-lg border border-slate-200 px-2 text-sm outline-none focus:border-teal-500" /></td>
+                  <td className="px-3 py-2"><input type="number" min="0" step="0.01" value={row.normal_work_hours} onChange={(event) => updateRow(row.project_code, 'normal_work_hours', event.target.value)} className="h-9 w-full rounded-lg border border-slate-200 px-2 text-sm outline-none focus:border-teal-500" /></td>
                 </tr>)}</tbody>
               </table>
             </div>
