@@ -256,8 +256,13 @@ const roundOvertimeToHalfHour = (overtimeMinutes: number): number => {
   return roundedMinutes / 60;
 };
 
-const isAutomaticOvertimeEmployee = (employeeUserId: string): boolean =>
-  String(employeeUserId || '').startsWith('11');
+const isAutomaticOvertimeEmployee = (
+  employeeUserId: string,
+  otEligibleCompanyCodes: Set<string>,
+): boolean => {
+  const prefix = String(employeeUserId || '').slice(0, 2);
+  return otEligibleCompanyCodes.has(prefix);
+};
 
 const calculateOvertime = (
   employeeUserId: string,
@@ -268,8 +273,9 @@ const calculateOvertime = (
   status: string,
   normalWorkHoursByProject: Record<string, number>,
   breakHoursByProject: Record<string, number>,
+  otEligibleCompanyCodes: Set<string>,
 ): number => {
-  if (!isAutomaticOvertimeEmployee(employeeUserId)) return 0;
+  if (!isAutomaticOvertimeEmployee(employeeUserId, otEligibleCompanyCodes)) return 0;
   const grossWorkedMinutes = getWorkedMinutes(punchIn, punchOut);
   if (grossWorkedMinutes <= 0) return 0;
 
@@ -1254,6 +1260,7 @@ export default function TimesheetFinalizer({
   const [projects, setProjects] = useState<Project[]>([]);
   const [normalWorkHoursByProject, setNormalWorkHoursByProject] = useState<Record<string, number>>({});
   const [breakHoursByProject, setBreakHoursByProject] = useState<Record<string, number>>({});
+  const [otEligibleCompanyCodes, setOtEligibleCompanyCodes] = useState<Set<string>>(new Set());
   const [rows, setRows] = useState<Record<string, TimesheetRow>>({});
   const initialRowsRef = useRef<Record<string, TimesheetRow>>({});
   const [isLocked, setIsLocked] = useState(false);
@@ -1534,7 +1541,8 @@ export default function TimesheetFinalizer({
         { data: latestProjData, error: latestProjErr },
         { data: punchesData, error: punchErr },
         { data: transfersData, error: transfersErr },
-        { data: timingBreakData, error: timingBreakErr }
+        { data: timingBreakData, error: timingBreakErr },
+        { data: companyData, error: companyErr }
       ] = await Promise.all([
         supabase.from('employees').select('id, device_user_id, name, department, emp_id, emp_type, nationality').or('status.ilike.active,status.is.null').order('name'),
         supabase.from('projects').select('project_code, project_name, project_in_time, project_out_time, project_location, focal_point_email, approver_email').order('project_code'),
@@ -1542,7 +1550,8 @@ export default function TimesheetFinalizer({
         supabase.from('v_employee_latest_project').select('emp_id, current_project'),
         supabase.from('punches').select('*').gte('punch_time', start).lte('punch_time', end).order('punch_time', { ascending: true }),
         supabase.from('transfers').select('emp_id, transfer_date, from_project, to_project, created_at').order('transfer_date', { ascending: false }),
-        supabase.from('project_timing_break').select('project_code, normal_work_hours, break_hours').eq('month', `${date.slice(0, 7)}-01`)
+        supabase.from('project_timing_break').select('project_code, normal_work_hours, break_hours').eq('month', `${date.slice(0, 7)}-01`),
+        supabase.from('company_master').select('num_code, ot_eligible')
       ]);
 
       if (empErr) throw empErr;
@@ -1552,6 +1561,7 @@ export default function TimesheetFinalizer({
       if (punchErr) throw punchErr;
       if (transfersErr) throw transfersErr;
       if (timingBreakErr) throw timingBreakErr;
+      if (companyErr) throw companyErr;
 
       const normalWorkHoursMap = Object.fromEntries(
         (timingBreakData || [])
@@ -1565,6 +1575,12 @@ export default function TimesheetFinalizer({
           .map((row: any) => [row.project_code, Number(row.break_hours)])
       ) as Record<string, number>;
       setBreakHoursByProject(breakHoursMap);
+      const eligibleCompanyCodes = new Set(
+        (companyData || [])
+          .filter((row: any) => String(row.ot_eligible).toLowerCase() === 'yes')
+          .map((row: any) => String(row.num_code).padStart(2, '0'))
+      );
+      setOtEligibleCompanyCodes(eligibleCompanyCodes);
 
       const assignedProjMap: Record<string, string> = {};
       if (latestProjData) {
@@ -1896,6 +1912,7 @@ export default function TimesheetFinalizer({
               guessed.status,
               normalWorkHoursMap,
               breakHoursMap,
+              eligibleCompanyCodes,
             );
             if (guessed.overtime > 0) {
               guessed.status = 'present with OT';
@@ -2605,7 +2622,7 @@ export default function TimesheetFinalizer({
       if (updated.status === 'present' || updated.status === 'present with OT' || updated.status === 'holiday') {
         const emp = employeesMap[userId];
         const projCode = updated.project_code || (emp ? employeeAssignedProjects[emp.emp_id] : '') || '';
-        if (isAutomaticOvertimeEmployee(userId)) {
+        if (isAutomaticOvertimeEmployee(userId, otEligibleCompanyCodes)) {
           updated.overtime = calculateOvertime(
             userId,
             updated.punch_in,
@@ -2615,6 +2632,7 @@ export default function TimesheetFinalizer({
             updated.status,
             normalWorkHoursByProject,
             breakHoursByProject,
+            otEligibleCompanyCodes,
           );
           if (updated.status !== 'holiday' && updated.overtime > 0) {
             updated.status = 'present with OT';
@@ -2748,8 +2766,8 @@ export default function TimesheetFinalizer({
             } else {
               const projCode = updated.project_code || (emp ? employeeAssignedProjects[emp.emp_id] : '') || '';
               updated.overtime = emp?.emp_type !== 'staff'
-                ? (isAutomaticOvertimeEmployee(userId)
-                  ? calculateOvertime(userId, updated.punch_in, updated.punch_out, projCode, date, statusVal, normalWorkHoursByProject, breakHoursByProject)
+                ? (isAutomaticOvertimeEmployee(userId, otEligibleCompanyCodes)
+                  ? calculateOvertime(userId, updated.punch_in, updated.punch_out, projCode, date, statusVal, normalWorkHoursByProject, breakHoursByProject, otEligibleCompanyCodes)
                   : updated.overtime)
                 : 0;
             }
@@ -2761,8 +2779,8 @@ export default function TimesheetFinalizer({
           const emp = employeesMap[userId];
           const projCode = updated.project_code || (emp ? employeeAssignedProjects[emp.emp_id] : '') || '';
           updated.overtime = emp?.emp_type !== 'staff'
-            ? (isAutomaticOvertimeEmployee(userId)
-              ? calculateOvertime(userId, updated.punch_in, updated.punch_out, projCode, date, 'holiday', normalWorkHoursByProject, breakHoursByProject)
+            ? (isAutomaticOvertimeEmployee(userId, otEligibleCompanyCodes)
+              ? calculateOvertime(userId, updated.punch_in, updated.punch_out, projCode, date, 'holiday', normalWorkHoursByProject, breakHoursByProject, otEligibleCompanyCodes)
               : updated.overtime)
             : 0;
           } else if (statusVal === 'weekend') {
