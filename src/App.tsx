@@ -92,6 +92,7 @@ const PettyCashFinance = lazy(() => import("./pages/petty-cash-management/financ
 const PettyCashAssignments = lazy(() => import("./pages/petty-cash-management/assignments"));
 const PettyCashCategories = lazy(() => import("./pages/petty-cash-management/categories"));
 const PettyCashDashboard = lazy(() => import("./pages/petty-cash-management/dashboard"));
+const PettyCashCustodianLedger = lazy(() => import("./pages/petty-cash-management/custodian-ledger"));
 
 // Loading fallback component
 const PageLoader = () => (
@@ -250,6 +251,7 @@ export default function App() {
             <Route path="/petty-cash/assignments" element={<PettyCashAssignments />} />
             <Route path="/petty-cash/categories" element={<PettyCashCategories />} />
             <Route path="/petty-cash/dashboard" element={<PettyCashDashboard />} />
+            <Route path="/petty-cash/custodian-ledger" element={<PettyCashCustodianLedger />} />
           </Route>
 
           <Route path="*" element={<PageNotFound />} />
