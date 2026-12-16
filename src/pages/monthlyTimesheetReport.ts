@@ -69,9 +69,34 @@ const decimalHoursToMinutes = (value: number | string | null): number => {
   return Number.isFinite(hours) ? Math.max(0, Math.round(hours * 60)) : 0;
 };
 
+const overtimeValueToMinutes = (value: number | string | null): number => {
+  if (value === null || value === '') return 0;
+  if (typeof value === 'string' && value.includes(':')) {
+    const [hours, minutes] = value.split(':').map(Number);
+    if (Number.isFinite(hours) && Number.isFinite(minutes)) {
+      return Math.max(0, Math.round((hours * 60) + minutes));
+    }
+  }
+
+  const numeric = numericValue(value);
+  if (numeric <= 24) return Math.max(0, Math.round(numeric * 60));
+  return Math.max(0, Math.round(numeric));
+};
+
+const weekendOvertimeValueToMinutes = (value: number | string | null): number => {
+  if (value === null || value === '') return 0;
+  if (typeof value === 'string' && value.includes(':')) {
+    const [hours, minutes] = value.split(':').map(Number);
+    if (Number.isFinite(hours) && Number.isFinite(minutes)) {
+      return Math.max(0, Math.round((hours * 60) + minutes));
+    }
+  }
+  return Math.max(0, numericValue(value));
+};
+
 const storedOvertimeMinutes = (row: MonthlyTimesheetAttendance): number =>
-  Math.max(0, numericValue(row.overtime)) +
-  Math.max(0, numericValue(row.weekend_ot_minutes));
+  overtimeValueToMinutes(row.overtime) +
+  weekendOvertimeValueToMinutes(row.weekend_ot_minutes);
 
 const minutesToReportValue = (minutes: number): string => {
   const totalMinutes = Math.max(0, Math.round(minutes));
