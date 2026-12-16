@@ -399,13 +399,22 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
     const daysCount = Math.max(0, columnCount - 10);
     const dataRows = monthlyReportViewRows.slice(7).filter((row) => typeof row[0] === 'number');
     const toMinutes = (value: string | number | undefined): number => {
-      const hours = Number(value);
-      if (!Number.isFinite(hours)) return 0;
-      return Math.floor(hours) * 60 + Math.round((hours - Math.floor(hours)) * 100);
+      if (typeof value === 'string') {
+        const match = value.trim().match(/^(\d+):(\d{1,2})$/);
+        if (match) {
+          return Number(match[1]) * 60 + Number(match[2]);
+        }
+        const hours = Number(value);
+        if (Number.isFinite(hours)) return Math.round(hours * 60);
+      }
+      if (typeof value === 'number') {
+        return Math.floor(value) * 60 + Math.round((value - Math.floor(value)) * 100);
+      }
+      return 0;
     };
-    const fromMinutes = (minutes: number): number => {
+    const fromMinutes = (minutes: number): string => {
       const totalMinutes = Math.max(0, Math.round(minutes));
-      return Math.floor(totalMinutes / 60) + (totalMinutes % 60) / 100;
+      return `${String(Math.floor(totalMinutes / 60)).padStart(2, '0')}:${String(totalMinutes % 60).padStart(2, '0')}`;
     };
     const totalAt = (offset: number) => dataRows.reduce(
       (total, row) => total + Number(row[3 + daysCount + offset] || 0),
@@ -1634,9 +1643,9 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
                 {monthlyReportSummary && <div className="flex flex-wrap items-stretch gap-2">
                   {[
                     ['Employees', String(monthlyReportSummary.employeeCount)],
-                    ['Normal Hours', monthlyReportSummary.normalHours.toFixed(2)],
-                    ['OT Hours', monthlyReportSummary.overtimeHours.toFixed(2)],
-                    ['Total Hours', monthlyReportSummary.totalHours.toFixed(2)],
+                    ['Normal Hours', monthlyReportSummary.normalHours],
+                    ['OT Hours', monthlyReportSummary.overtimeHours],
+                    ['Total Hours', monthlyReportSummary.totalHours],
                   ].map(([label, value]) => <div key={label} className="flex min-w-[112px] flex-col justify-center rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-sm">
                     <span className="text-[10px] font-medium uppercase tracking-wide text-slate-500">{label}</span>
                     <span className="mt-1 text-lg font-semibold tabular-nums text-slate-900">{value}</span>
@@ -1662,7 +1671,8 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
                     {monthlyReportViewRows.slice(5, 7).map((row, rowIndex) => <tr key={`monthly-report-heading-${rowIndex}`} className={rowIndex === 0 ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'}>
                       {row.map((value, columnIndex) => {
                         const pinned = columnIndex < 3 || columnIndex >= row.length - 7;
-                        return <th key={`monthly-report-heading-${rowIndex}-${columnIndex}`} style={monthlyReportColumnStyle(columnIndex, row.length, rowIndex)} className={`whitespace-nowrap border border-slate-200 px-1 py-1 text-left font-semibold ${pinned ? 'z-30' : ''} ${rowIndex === 0 ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'}`}>{String(value ?? '')}</th>;
+                        const isHourColumn = rowIndex === 0 && columnIndex >= 3 + Math.max(0, row.length - 10) && columnIndex <= 5 + Math.max(0, row.length - 10);
+                        return <th key={`monthly-report-heading-${rowIndex}-${columnIndex}`} style={monthlyReportColumnStyle(columnIndex, row.length, rowIndex)} className={`whitespace-nowrap border border-slate-200 px-1 py-1 font-semibold ${isHourColumn ? 'text-right tabular-nums' : 'text-left'} ${pinned ? 'z-30' : ''} ${rowIndex === 0 ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'}`}>{String(value ?? '')}</th>;
                       })}
                   </tr>)}
                 </thead>
@@ -1670,13 +1680,15 @@ export default function EmployeeTimesheetSummaryReport({ embedMode = false, time
                     {monthlyReportViewRows.slice(7).map((row, rowIndex) => <tr key={`monthly-report-row-${String(row[0])}-${rowIndex}`} className="group">
                       {row.map((value, columnIndex) => {
                         const pinned = columnIndex < 3 || columnIndex >= row.length - 7;
-                        return <td key={`monthly-report-cell-${rowIndex}-${columnIndex}`} style={monthlyReportColumnStyle(columnIndex, row.length)} className={`whitespace-nowrap border border-slate-200 ${pinned ? `sticky z-10 group-hover:bg-teal-50 ${rowIndex % 2 ? 'bg-slate-50' : 'bg-white'}` : rowIndex % 2 ? 'bg-slate-50' : 'bg-white'} ${columnIndex < 2 ? 'px-2 py-1.5 font-medium text-slate-800' : 'px-1 py-1 text-slate-700'} ${typeof value === 'number' ? 'text-right tabular-nums' : 'text-left'}`}>{typeof value === 'number' && columnIndex > 0 && columnIndex < row.length - 4 ? value.toFixed(2) : String(value ?? '')}</td>;
+                        const isHourColumn = columnIndex >= 3 + Math.max(0, row.length - 10) && columnIndex <= 5 + Math.max(0, row.length - 10);
+                        return <td key={`monthly-report-cell-${rowIndex}-${columnIndex}`} style={monthlyReportColumnStyle(columnIndex, row.length)} className={`whitespace-nowrap border border-slate-200 ${pinned ? `sticky z-10 group-hover:bg-teal-50 ${rowIndex % 2 ? 'bg-slate-50' : 'bg-white'}` : rowIndex % 2 ? 'bg-slate-50' : 'bg-white'} ${columnIndex < 2 ? 'px-2 py-1.5 font-medium text-slate-800' : 'px-1 py-1 text-slate-700'} ${isHourColumn || typeof value === 'number' ? 'text-right tabular-nums' : 'text-left'}`}>{typeof value === 'number' && columnIndex > 0 && columnIndex < row.length - 4 ? value.toFixed(2) : String(value ?? '')}</td>;
                       })}
                     </tr>)}
                     {monthlyReportSummary && monthlyReportSummary.employeeCount > 0 && <tr className="group font-semibold text-slate-900">
                       {monthlyReportSummary.totalRow.map((value, columnIndex) => {
                         const pinned = columnIndex < 3 || columnIndex >= monthlyReportSummary.columnCount - 7;
-                        return <td key={`monthly-report-total-${columnIndex}`} style={monthlyReportColumnStyle(columnIndex, monthlyReportSummary.columnCount)} className={`whitespace-nowrap border border-slate-300 bg-slate-100 ${pinned ? 'sticky z-10' : ''} ${columnIndex < 2 ? 'px-2 py-1.5' : 'px-1 py-1'} ${typeof value === 'number' ? 'text-right tabular-nums' : 'text-left'}`}>{typeof value === 'number' && columnIndex > 0 && columnIndex < monthlyReportSummary.totalRow.length - 4 ? value.toFixed(2) : String(value ?? '')}</td>;
+                        const isHourColumn = columnIndex >= 3 + Math.max(0, monthlyReportSummary.columnCount - 10) && columnIndex <= 5 + Math.max(0, monthlyReportSummary.columnCount - 10);
+                        return <td key={`monthly-report-total-${columnIndex}`} style={monthlyReportColumnStyle(columnIndex, monthlyReportSummary.columnCount)} className={`whitespace-nowrap border border-slate-300 bg-slate-100 ${pinned ? 'sticky z-10' : ''} ${columnIndex < 2 ? 'px-2 py-1.5' : 'px-1 py-1'} ${isHourColumn || typeof value === 'number' ? 'text-right tabular-nums' : 'text-left'}`}>{String(value ?? '')}</td>;
                       })}
                     </tr>}
                     {!monthlyReportViewRows.slice(7).some((row) => typeof row[0] === 'number') && <tr><td colSpan={monthlyReportViewRows[5]?.length ?? 1} className="border border-slate-200 px-3 py-12 text-center text-slate-400">No records found</td></tr>}
