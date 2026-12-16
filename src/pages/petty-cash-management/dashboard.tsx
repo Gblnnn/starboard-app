@@ -3,7 +3,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { supabase } from "@/lib/supabase";
 import { motion } from "framer-motion";
 import {
-  BarChart3, Loader2, Printer, RefreshCw, TrendingDown, TrendingUp, Wallet,
+  BarChart3, Loader2, Printer, RefreshCw, Search, TrendingDown, TrendingUp, Wallet,
 } from "lucide-react";
 import moment from "moment";
 import { useEffect, useState } from "react";
@@ -183,6 +183,7 @@ export default function Dashboard() {
 
   const [balances, setBalances] = useState<PettyCashBalance[]>([]);
   const [custodianNames, setCustodianNames] = useState<Record<string, string>>({});
+  const [balanceSearch, setBalanceSearch] = useState("");
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
   const [selectedEmpId, setSelectedEmpId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -623,6 +624,14 @@ export default function Dashboard() {
 
   const totalAvailable = balances.reduce((s, b) => s + b.available_balance, 0);
   const totalFunding = balances.reduce((s, b) => s + b.total_funding_received, 0);
+  const normalizedBalanceSearch = balanceSearch.trim().toLowerCase();
+  const filteredBalances = normalizedBalanceSearch
+    ? balances.filter((balance) =>
+      balance.project_code.toLowerCase().includes(normalizedBalanceSearch) ||
+      balance.emp_id.toLowerCase().includes(normalizedBalanceSearch) ||
+      (custodianNames[balance.emp_id] || "").toLowerCase().includes(normalizedBalanceSearch)
+    )
+    : balances;
 
   const printLedger = () => {
     const report = document.querySelector<HTMLElement>(".pc-ledger-report");
@@ -721,8 +730,23 @@ export default function Dashboard() {
 
             {/* Project-wise Balances */}
             <h3 style={{ fontWeight: 700, fontSize: "0.9rem", marginBottom: "0.75rem" }}>Project Balances</h3>
+            <div style={{ position: "relative", marginBottom: "0.75rem" }}>
+              <Search width="0.9rem" height="0.9rem" style={{ position: "absolute", left: "0.75rem", top: "50%", transform: "translateY(-50%)", opacity: 0.5, pointerEvents: "none" }} />
+              <input
+                type="search"
+                aria-label="Search projects or custodians"
+                placeholder="Search projects or custodians..."
+                value={balanceSearch}
+                onChange={(event) => setBalanceSearch(event.target.value)}
+                style={{ width: "100%", boxSizing: "border-box", padding: "0.65rem 0.75rem 0.65rem 2.25rem", borderRadius: "0.65rem", border: "1px solid rgba(100,100,100,0.2)", fontSize: "0.85rem", fontFamily: "inherit" }}
+              />
+            </div>
             <div className="pc-project-balances">
-              {balances.map((b) => (
+              {filteredBalances.length === 0 ? (
+                <p style={{ textAlign: "center", color: "#64748b", padding: "1rem 0.5rem", fontSize: "0.85rem" }}>
+                  {balances.length === 0 ? "No project balances available." : "No projects or custodians match your search."}
+                </p>
+              ) : filteredBalances.map((b) => (
                 <button
                   key={`${b.project_code}-${b.emp_id}`}
                   type="button"
