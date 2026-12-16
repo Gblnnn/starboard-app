@@ -57,38 +57,25 @@ const numericValue = (value: number | string | null): number => {
   return Number.isFinite(parsed) ? parsed : 0;
 };
 
-const punchHours = (row: MonthlyTimesheetAttendance): number => {
-  if (!row.punch_in || !row.punch_out) return 0;
-
-  const start = row.punch_in.includes('T')
-    ? new Date(row.punch_in).getTime()
-    : (() => {
-        const [hours, minutes] = row.punch_in.split(':').map(Number);
-        return (hours * 60 + minutes) * 60_000;
-      })();
-  const end = row.punch_out.includes('T')
-    ? new Date(row.punch_out).getTime()
-    : (() => {
-        const [hours, minutes] = row.punch_out.split(':').map(Number);
-        return (hours * 60 + minutes) * 60_000;
-      })();
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return 0;
-  let duration = end - start;
-  if (duration < 0) duration += 24 * 60 * 60_000;
-  return Math.max(0, duration / 3_600_000 - 1);
-};
-
-const rowHours = (row: MonthlyTimesheetAttendance): number => {
-  if (row.total_working_hours !== null && row.total_working_hours !== '') {
-    const storedHours = Number(row.total_working_hours);
-    if (Number.isFinite(storedHours) && storedHours >= 0) return storedHours;
+const decimalHoursToMinutes = (value: number | string | null): number => {
+  if (value === null || value === '') return 0;
+  if (typeof value === 'string' && value.includes(':')) {
+    const [hours, minutes] = value.split(':').map(Number);
+    if (Number.isFinite(hours) && Number.isFinite(minutes)) {
+      return Math.max(0, Math.round((hours * 60) + minutes));
+    }
   }
-  return punchHours(row);
+  const hours = Number(value);
+  return Number.isFinite(hours) ? Math.max(0, Math.round(hours * 60)) : 0;
 };
 
-const hoursToReportValue = (hours: number): number => {
-  const totalMinutes = Math.max(0, Math.round(hours * 60));
-  return Math.floor(totalMinutes / 60) + (totalMinutes % 60) / 100;
+const storedOvertimeMinutes = (row: MonthlyTimesheetAttendance): number =>
+  Math.max(0, numericValue(row.overtime)) +
+  Math.max(0, numericValue(row.weekend_ot_minutes));
+
+const minutesToReportValue = (minutes: number): string => {
+  const totalMinutes = Math.max(0, Math.round(minutes));
+  return `${String(Math.floor(totalMinutes / 60)).padStart(2, '0')}:${String(totalMinutes % 60).padStart(2, '0')}`;
 };
 
 const dateLabel = (date: string): string => {
@@ -150,22 +137,12 @@ export function buildMonthlyTimesheetReportRows(input: MonthlyTimesheetReportInp
     attendanceByEmployee.set(employeeId, rowsByDate);
   });
 
-  const regularHoursByProject = new Map(
-    (input.hourlyProjectConfigs ?? []).map((config) => [
-      config.project_code,
-      numericValue(config.regular_hours),
-    ]),
-  );
   const hourlyHolidayDates = new Set(
     (input.hourlyHolidays ?? []).map((holiday) => `${holiday.project_code}:${holiday.holiday_date}`),
   );
   const hourlyProjectsByEmployee = new Map<string, Set<string>>();
   (input.hourlyAttendance ?? []).forEach((row) => {
     if (row.emp_id === null || row.emp_id === undefined) return;
-    const regularHours = regularHoursByProject.get(row.project_code);
-    if (regularHours === undefined) {
-      throw new Error(`Missing regular-hours configuration for hourly attendance project ${row.project_code}.`);
-    }
 
     const employeeId = String(row.emp_id);
     const employeeProjects = hourlyProjectsByEmployee.get(employeeId) ?? new Set<string>();
@@ -173,11 +150,7 @@ export function buildMonthlyTimesheetReportRows(input: MonthlyTimesheetReportInp
     hourlyProjectsByEmployee.set(employeeId, employeeProjects);
     const date = row.attendance_date.slice(0, 10);
     const hours = numericValue(row.hours_worked);
-    const dayOfWeek = new Date(`${date}T00:00:00Z`).getUTCDay();
     const isHoliday = hourlyHolidayDates.has(`${row.project_code}:${date}`);
-    const overtime = isHoliday || dayOfWeek === 5 || dayOfWeek === 6
-      ? hours
-      : Math.max(0, hours - regularHours);
     const rowsByDate = attendanceByEmployee.get(employeeId) ?? new Map<string, MonthlyTimesheetAttendance[]>();
     rowsByDate.set(date, [
       ...(rowsByDate.get(date) ?? []),
@@ -189,7 +162,7 @@ export function buildMonthlyTimesheetReportRows(input: MonthlyTimesheetReportInp
         timecard_status: isHoliday ? 'holiday' : null,
         timesheet_status: null,
         total_working_hours: hours,
-        overtime: overtime * 60,
+        overtime: 0,
         weekend_ot_minutes: 0,
       },
     ]);
@@ -214,9 +187,9 @@ export function buildMonthlyTimesheetReportRows(input: MonthlyTimesheetReportInp
     '',
     '',
     ...dates.map(weekdayColumnLabel),
-    'Hours',
-    'Hours',
-    'Hours',
+    'HH:MM',
+    'HH:MM',
+    'HH:MM',
     'Present',
     'Absent',
     'Holidays',
@@ -244,9 +217,9 @@ export function buildMonthlyTimesheetReportRows(input: MonthlyTimesheetReportInp
 
   input.employees.forEach((employee, index) => {
     const rowsByDate = attendanceByEmployee.get(employee.empId);
-    let normalHours = 0;
-    let overtimeHours = 0;
-    let totalHours = 0;
+    let normalMinutes = 0;
+    let overtimeMinutes = 0;
+    let totalMinutes = 0;
     let presentDays = 0;
     let absentDays = 0;
     let holidayDays = 0;
@@ -262,27 +235,26 @@ export function buildMonthlyTimesheetReportRows(input: MonthlyTimesheetReportInp
       const holiday = holidays.has(date) || statuses.includes('holiday') || hourlyProjectHoliday;
       const weekend = isWeekend(date, employee.nationality) || statuses.includes('weekend');
       const workedRows = dayRows.filter((row, index) =>
-        rowHours(row) > 0 ||
-        Boolean(row.punch_in || row.punch_out) ||
+        decimalHoursToMinutes(row.total_working_hours) > 0 ||
         isPresentStatus(statuses[index]),
       );
       const hasWorked = workedRows.length > 0;
-      const dayHours = workedRows.reduce((sum, row) => sum + rowHours(row), 0);
-      const dayOvertime = Math.min(
-        dayHours,
-        workedRows.reduce(
-          (sum, row) => sum + (numericValue(row.overtime) + numericValue(row.weekend_ot_minutes)) / 60,
-          0,
-        ),
+      const dayMinutes = workedRows.reduce(
+        (sum, row) => sum + decimalHoursToMinutes(row.total_working_hours),
+        0,
+      );
+      const dayOvertimeMinutes = Math.min(
+        dayMinutes,
+        workedRows.reduce((sum, row) => sum + storedOvertimeMinutes(row), 0),
       );
       if (holiday) holidayDays += 1;
       if (weekend) weekendDays += 1;
       if (hasWorked) {
-        totalHours += dayHours;
-        overtimeHours += dayOvertime;
-        normalHours += dayHours - dayOvertime;
+        totalMinutes += dayMinutes;
+        overtimeMinutes += dayOvertimeMinutes;
+        normalMinutes += dayMinutes - dayOvertimeMinutes;
         presentDays += 1;
-        return hoursToReportValue(dayHours);
+        return minutesToReportValue(dayMinutes);
       }
 
       if (weekend || holiday) {
@@ -310,9 +282,9 @@ export function buildMonthlyTimesheetReportRows(input: MonthlyTimesheetReportInp
       employee.empId,
       employee.name,
       ...dailyValues,
-      hoursToReportValue(normalHours),
-      hoursToReportValue(overtimeHours),
-      hoursToReportValue(totalHours),
+      minutesToReportValue(normalMinutes),
+      minutesToReportValue(overtimeMinutes),
+      minutesToReportValue(totalMinutes),
       presentDays,
       absentDays,
       holidayDays,
