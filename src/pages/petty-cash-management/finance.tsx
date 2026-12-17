@@ -442,28 +442,30 @@ function FundingRequestPrint({ request }: { request: FundingRequest }) {
           <PrintField label="Particulars" value={request.particulars} fullWidth />
         </PrintSection>
 
-        <PrintSummarySection title="Verification">
-          <PrintSummaryLine label="Verified" value={verified ? "Yes" : "No"} />
-          <PrintSummaryLine label="Verified Amount" value={formatOMR(request.verified_amount)} />
-          <PrintSummaryLine label="Verified By" value={request.verifier_name ? `${request.verifier_name} (${request.verifier_id})` : request.verifier_id || "Not assigned"} />
-          <PrintSummaryLine label="Verified Date" value={request.verified_date ? moment(request.verified_date).format("DD MMM YYYY, HH:mm") : "Not verified"} />
-          <PrintSummaryLine label="Verification Remarks" value={request.verifier_remarks || "None"} />
-        </PrintSummarySection>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "16px", marginTop: "16px" }}>
+          <PrintSummarySection title="Verification">
+            <PrintSummaryLine label="Verified" value={verified ? "Yes" : "No"} />
+            <PrintSummaryLine label="Verified Amount" value={formatOMR(request.verified_amount)} />
+            <PrintSummaryLine label="Verified By" value={request.verifier_name ? `${request.verifier_name} (${request.verifier_id})` : request.verifier_id || "Not assigned"} />
+            <PrintSummaryLine label="Verified Date" value={request.verified_date ? moment(request.verified_date).format("DD MMM YYYY, HH:mm") : "Not verified"} />
+            <PrintSummaryLine label="Verification Remarks" value={request.verifier_remarks || "None"} />
+          </PrintSummarySection>
 
-        <PrintSummarySection title="Approval">
-          <PrintSummaryLine label="Approved" value={approved ? "Yes" : "No"} />
-          <PrintSummaryLine label="Approved Amount" value={formatOMR(request.approved_amount)} />
-          <PrintSummaryLine label="Approved By" value={request.approver_name ? `${request.approver_name} (${request.approver_id})` : request.approver_id || "Not assigned"} />
-          <PrintSummaryLine label="Approval Date" value={request.approval_date ? moment(request.approval_date).format("DD MMM YYYY, HH:mm") : "Not approved"} />
-          <PrintSummaryLine label="Approval Remarks" value={request.approval_remarks || "None"} />
-        </PrintSummarySection>
+          <PrintSummarySection title="Approval">
+            <PrintSummaryLine label="Approved" value={approved ? "Yes" : "No"} />
+            <PrintSummaryLine label="Approved Amount" value={formatOMR(request.approved_amount)} />
+            <PrintSummaryLine label="Approved By" value={request.approver_name ? `${request.approver_name} (${request.approver_id})` : request.approver_id || "Not assigned"} />
+            <PrintSummaryLine label="Approval Date" value={request.approval_date ? moment(request.approval_date).format("DD MMM YYYY, HH:mm") : "Not approved"} />
+            <PrintSummaryLine label="Approval Remarks" value={request.approval_remarks || "None"} />
+          </PrintSummarySection>
 
-        <PrintSummarySection title="Payment Summary">
-          <PrintSummaryLine label="Approved Amount" value={formatOMR(request.approved_amount)} />
-          <PrintSummaryLine label="Paid" value={formatOMR(request.total_paid)} />
-          <PrintSummaryLine label="Outstanding" value={formatOMR(outstanding)} />
-          <PrintSummaryLine label="Payment Status" value={outstanding <= 0 ? "Fully Paid" : "Outstanding"} />
-        </PrintSummarySection>
+          <PrintSummarySection title="Payment Summary">
+            <PrintSummaryLine label="Approved Amount" value={formatOMR(request.approved_amount)} />
+            <PrintSummaryLine label="Paid" value={formatOMR(request.total_paid)} />
+            <PrintSummaryLine label="Outstanding" value={formatOMR(outstanding)} />
+            <PrintSummaryLine label="Payment Status" value={outstanding <= 0 ? "Fully Paid" : "Outstanding"} />
+          </PrintSummarySection>
+        </div>
 
         <div style={{ marginTop: "16px" }}>
           <h2 style={{ fontSize: "14px", margin: "0 0 8px", color: "#1e3a5f" }}>Payment Details</h2>
@@ -516,7 +518,7 @@ function PrintField({ label, value, fullWidth = false }: { label: string; value:
 
 function PrintSummarySection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div style={{ marginTop: "16px" }}>
+    <div>
       <h2 style={{ fontSize: "14px", margin: "0 0 6px", color: "#1e3a5f" }}>{title}</h2>
       <div>{children}</div>
     </div>
