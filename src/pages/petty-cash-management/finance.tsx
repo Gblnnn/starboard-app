@@ -2,7 +2,7 @@ import { useAuth } from "@/components/AuthProvider";
 import Back from "@/components/back";
 import { supabase } from "@/lib/supabase";
 import { motion } from "framer-motion";
-import { ChevronDown, ChevronUp, CreditCard, Loader2, X, DollarSign, ReceiptText } from "lucide-react";
+import { ChevronDown, ChevronUp, CreditCard, Loader2, X, DollarSign, Printer, ReceiptText } from "lucide-react";
 import moment from "moment";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -37,6 +37,21 @@ interface ReimbursementBill {
   category_name: string;
 }
 
+interface FundingPayment {
+  id: number;
+  payment_amount: number;
+  payment_date: string;
+  payment_reference: string | null;
+  recorded_by: string;
+}
+
+interface FundingRequest extends PettyCashRequest {
+  total_paid: number;
+  payments: FundingPayment[];
+  verifier_name?: string;
+  approver_name?: string;
+}
+
 const INPUT_STYLE: React.CSSProperties = {
   width: "100%",
   padding: "0.75rem",
@@ -53,7 +68,7 @@ const PILL = (color: string, children: React.ReactNode) => (
   </span>
 );
 
-async function loadCustodianNames(empIds: string[]): Promise<Record<string, string>> {
+async function loadEmployeeNames(empIds: string[]): Promise<Record<string, string>> {
   const uniqueIds = [...new Set(empIds)];
   if (uniqueIds.length === 0) return {};
 
@@ -72,7 +87,7 @@ export default function Finance() {
   const { loading: accessLoading, canAccessFinance } = usePettyCashAccess();
 
   const [tab, setTab] = useState<"funding" | "reimbursements">("funding");
-  const [approvedRequests, setApprovedRequests] = useState<(PettyCashRequest & { total_paid: number })[]>([]);
+  const [approvedRequests, setApprovedRequests] = useState<FundingRequest[]>([]);
   const [approvedSubmissions, setApprovedSubmissions] = useState<ReimbursementDue[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -87,6 +102,7 @@ export default function Finance() {
   const [payDate, setPayDate] = useState(moment().format("YYYY-MM-DD"));
   const [payRef, setPayRef] = useState("");
   const [paying, setPaying] = useState(false);
+  const [printRequest, setPrintRequest] = useState<FundingRequest | null>(null);
 
   const notifyCustodianByEmail = async (notice: Parameters<typeof sendPettyCashEmailNotices>[0][number]) => {
     try {
@@ -104,15 +120,23 @@ export default function Finance() {
     try {
       const { data, error } = await supabase
         .from("petty_cash_request")
-        .select("*, petty_cash_request_payment(payment_amount)")
+        .select("*, petty_cash_request_payment(id,payment_amount,payment_date,payment_reference,recorded_by)")
         .in("status", ["approved", "partially_paid"])
         .order("request_date", { ascending: true });
       if (error) throw error;
-      const custodianNames = await loadCustodianNames((data || []).map((request) => request.emp_id));
-      const rows = (data || []).map((r: any) => ({
+      const requestRows = (data || []) as (PettyCashRequest & { petty_cash_request_payment?: FundingPayment[] })[];
+      const employeeNames = await loadEmployeeNames(requestRows.flatMap((request) => [
+        request.emp_id,
+        request.verifier_id,
+        request.approver_id,
+      ].filter((id): id is string => Boolean(id))));
+      const rows = requestRows.map((r): FundingRequest => ({
         ...r,
-        custodian_name: custodianNames[r.emp_id] || "",
-        total_paid: (r.petty_cash_request_payment || []).reduce((s: number, p: any) => s + Number(p.payment_amount), 0),
+        custodian_name: employeeNames[r.emp_id] || "",
+        verifier_name: r.verifier_id ? employeeNames[r.verifier_id] || "" : "",
+        approver_name: r.approver_id ? employeeNames[r.approver_id] || "" : "",
+        payments: r.petty_cash_request_payment || [],
+        total_paid: (r.petty_cash_request_payment || []).reduce((sum, payment) => sum + Number(payment.payment_amount), 0),
       }));
       setApprovedRequests(rows);
     } catch (err: any) {
@@ -130,7 +154,7 @@ export default function Finance() {
         .order("petty_cash_approval_date", { ascending: true });
       if (error) throw error;
       const submissions = (data || []) as ReimbursementDue[];
-      const custodianNames = await loadCustodianNames(submissions.map((submission) => submission.emp_id));
+      const custodianNames = await loadEmployeeNames(submissions.map((submission) => submission.emp_id));
       setApprovedSubmissions(submissions.map((submission) => ({
         ...submission,
         custodian_name: custodianNames[submission.emp_id] || "",
@@ -148,6 +172,16 @@ export default function Finance() {
     };
     init();
   }, []);
+
+  useEffect(() => {
+    if (!printRequest) return;
+
+    const frame = requestAnimationFrame(() => {
+      window.print();
+      setPrintRequest(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [printRequest]);
 
   const handlePayment = async () => {
     if (!payDialog || !empId) return;
@@ -279,19 +313,28 @@ export default function Finance() {
                           <p style={{ fontWeight: 700, color: outstanding > 0 ? "#dc2626" : "inherit" }}>{formatOMR(outstanding)}</p>
                         </div>
                       </div>
-                      {outstanding > 0 && (
+                      <div style={{ display: "grid", gridTemplateColumns: outstanding > 0 ? "1fr 1fr" : "1fr", gap: "0.75rem" }}>
                         <button
-                          onClick={() => {
-                            setPayDialog({ type: "funding", id: req.id, maxAmount: outstanding, label: req.request_number });
-                            setPayAmount(outstanding.toFixed(3));
-                            setPayDate(moment().format("YYYY-MM-DD"));
-                            setPayRef("");
-                          }}
-                          style={{ width: "100%", padding: "0.65rem", borderRadius: "0.6rem", border: "none", background: "#1e3a5f", color: "white", fontWeight: 600, fontSize: "0.85rem", cursor: "pointer" }}
+                          type="button"
+                          onClick={() => setPrintRequest(req)}
+                          style={{ padding: "0.65rem", borderRadius: "0.6rem", border: "1px solid #1e3a5f", background: "transparent", color: "#1e3a5f", fontWeight: 600, fontSize: "0.85rem", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: "0.4rem" }}
                         >
-                          Record Payment
+                          <Printer width="1rem" /> Print
                         </button>
-                      )}
+                        {outstanding > 0 && (
+                          <button
+                            onClick={() => {
+                              setPayDialog({ type: "funding", id: req.id, maxAmount: outstanding, label: req.request_number });
+                              setPayAmount(outstanding.toFixed(3));
+                              setPayDate(moment().format("YYYY-MM-DD"));
+                              setPayRef("");
+                            }}
+                            style={{ padding: "0.65rem", borderRadius: "0.6rem", border: "none", background: "#1e3a5f", color: "white", fontWeight: 600, fontSize: "0.85rem", cursor: "pointer" }}
+                          >
+                            Record Payment
+                          </button>
+                        )}
+                      </div>
                     </div>
                   );
                 })
@@ -364,7 +407,110 @@ export default function Finance() {
           </motion.div>
         </div>
       )}
+      {printRequest && <FundingRequestPrint request={printRequest} />}
     </motion.div>
+  );
+}
+
+function FundingRequestPrint({ request }: { request: FundingRequest }) {
+  const outstanding = (request.approved_amount ?? 0) - request.total_paid;
+  const verified = Boolean(request.verified_date || request.verified_amount !== null);
+  const approved = Boolean(request.approval_date || request.approved_amount !== null);
+
+  return (
+    <>
+      <style>{`
+        @media print {
+          @page { size: A4; margin: 12mm; }
+          body * { visibility: hidden !important; }
+          .pc-fund-request-print, .pc-fund-request-print * { visibility: visible !important; }
+          .pc-fund-request-print { display: block !important; position: absolute !important; inset: 0 !important; width: 100%; background: #fff; color: #000; }
+        }
+      `}</style>
+      <div className="pc-fund-request-print" style={{ display: "none", padding: "20px", fontFamily: "Arial, sans-serif", fontSize: "12px", lineHeight: 1.45 }}>
+        <div style={{ borderBottom: "2px solid #1e3a5f", paddingBottom: "10px", marginBottom: "16px" }}>
+          <h1 style={{ margin: 0, fontSize: "22px", color: "#1e3a5f" }}>Fund Request</h1>
+          <p style={{ margin: "4px 0 0", fontSize: "16px", fontWeight: 700 }}>{request.request_number}</p>
+        </div>
+
+        <PrintSection title="Request Details">
+          <PrintField label="Request Date" value={moment(request.request_date).format("DD MMM YYYY")} />
+          <PrintField label="Project" value={request.project_code} />
+          <PrintField label="Custodian" value={request.custodian_name ? `${request.custodian_name} (${request.emp_id})` : request.emp_id} />
+          <PrintField label="Status" value={statusLabel[request.status]} />
+          <PrintField label="Requested Amount" value={formatOMR(request.request_amount)} />
+          <PrintField label="Particulars" value={request.particulars} fullWidth />
+        </PrintSection>
+
+        <PrintSection title="Verification">
+          <PrintField label="Verified" value={verified ? "Yes" : "No"} />
+          <PrintField label="Verified Amount" value={formatOMR(request.verified_amount)} />
+          <PrintField label="Verified By" value={request.verifier_name ? `${request.verifier_name} (${request.verifier_id})` : request.verifier_id || "Not assigned"} />
+          <PrintField label="Verified Date" value={request.verified_date ? moment(request.verified_date).format("DD MMM YYYY, HH:mm") : "Not verified"} />
+          <PrintField label="Verification Remarks" value={request.verifier_remarks || "None"} fullWidth />
+        </PrintSection>
+
+        <PrintSection title="Approval">
+          <PrintField label="Approved" value={approved ? "Yes" : "No"} />
+          <PrintField label="Approved Amount" value={formatOMR(request.approved_amount)} />
+          <PrintField label="Approved By" value={request.approver_name ? `${request.approver_name} (${request.approver_id})` : request.approver_id || "Not assigned"} />
+          <PrintField label="Approval Date" value={request.approval_date ? moment(request.approval_date).format("DD MMM YYYY, HH:mm") : "Not approved"} />
+          <PrintField label="Approval Remarks" value={request.approval_remarks || "None"} fullWidth />
+        </PrintSection>
+
+        <PrintSection title="Payment Summary">
+          <PrintField label="Approved Amount" value={formatOMR(request.approved_amount)} />
+          <PrintField label="Paid" value={formatOMR(request.total_paid)} />
+          <PrintField label="Outstanding" value={formatOMR(outstanding)} />
+          <PrintField label="Payment Status" value={outstanding <= 0 ? "Fully Paid" : "Outstanding"} />
+        </PrintSection>
+
+        <div style={{ marginTop: "16px" }}>
+          <h2 style={{ fontSize: "14px", margin: "0 0 8px", color: "#1e3a5f" }}>Payment Details</h2>
+          {request.payments.length === 0 ? (
+            <p style={{ margin: 0 }}>No payments recorded.</p>
+          ) : (
+            <table style={{ width: "100%", borderCollapse: "collapse" }}>
+              <thead>
+                <tr>
+                  {["Payment Date", "Amount", "Reference", "Recorded By"].map((heading) => (
+                    <th key={heading} style={{ border: "1px solid #94a3b8", padding: "6px", textAlign: "left", background: "#f1f5f9" }}>{heading}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {request.payments.map((payment) => (
+                  <tr key={payment.id}>
+                    <td style={{ border: "1px solid #94a3b8", padding: "6px" }}>{moment(payment.payment_date).format("DD MMM YYYY")}</td>
+                    <td style={{ border: "1px solid #94a3b8", padding: "6px" }}>{formatOMR(payment.payment_amount)}</td>
+                    <td style={{ border: "1px solid #94a3b8", padding: "6px" }}>{payment.payment_reference || "-"}</td>
+                    <td style={{ border: "1px solid #94a3b8", padding: "6px" }}>{payment.recorded_by}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function PrintSection({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div style={{ marginTop: "16px" }}>
+      <h2 style={{ fontSize: "14px", margin: "0 0 8px", color: "#1e3a5f" }}>{title}</h2>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>{children}</div>
+    </div>
+  );
+}
+
+function PrintField({ label, value, fullWidth = false }: { label: string; value: string; fullWidth?: boolean }) {
+  return (
+    <div style={{ gridColumn: fullWidth ? "1 / -1" : "auto", border: "1px solid #cbd5e1", padding: "7px" }}>
+      <div style={{ fontSize: "10px", color: "#475569", textTransform: "uppercase" }}>{label}</div>
+      <div style={{ fontWeight: 600 }}>{value}</div>
+    </div>
   );
 }
 
