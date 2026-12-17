@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { ChevronDown, ChevronUp, CreditCard, Loader2, X, DollarSign, Printer, ReceiptText } from "lucide-react";
 import moment from "moment";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { type PettyCashRequest, formatOMR, statusColor, statusLabel } from "./types";
 import { sendPettyCashEmailNotices } from "./notifications";
@@ -417,14 +418,23 @@ function FundingRequestPrint({ request }: { request: FundingRequest }) {
   const verified = Boolean(request.verified_date || request.verified_amount !== null);
   const approved = Boolean(request.approval_date || request.approved_amount !== null);
 
-  return (
+  return createPortal(
     <>
       <style>{`
         @media print {
           @page { size: A4; margin: 12mm; }
-          body * { visibility: hidden !important; }
-          .pc-fund-request-print, .pc-fund-request-print * { visibility: visible !important; }
-          .pc-fund-request-print { display: block !important; position: absolute !important; inset: 0 !important; width: 100%; background: #fff; color: #000; }
+          html, body { margin: 0 !important; padding: 0 !important; }
+          #root { display: none !important; }
+          .pc-fund-request-print {
+            display: block !important;
+            position: static !important;
+            width: 100%;
+            box-sizing: border-box;
+            background: #fff;
+            color: #000;
+            break-after: avoid-page !important;
+            page-break-after: avoid !important;
+          }
         }
       `}</style>
       <div className="pc-fund-request-print" style={{ display: "none", padding: "20px", fontFamily: "Arial, sans-serif", fontSize: "12px", lineHeight: 1.45 }}>
@@ -494,7 +504,8 @@ function FundingRequestPrint({ request }: { request: FundingRequest }) {
           )}
         </div>
       </div>
-    </>
+    </>,
+    document.body,
   );
 }
 
