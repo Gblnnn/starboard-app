@@ -1,8 +1,19 @@
 import { createClient } from "@supabase/supabase-js";
+import { sendPasswordResetEmail } from "./send-password-reset-email";
 
 const supabaseUrl = process.env.SUPABASE_URL || "https://layonfapjyiupkjdswbj.supabase.co";
 const RESET_PASSWORD = "SoharStar";
 const USERS_PER_PAGE = 1000;
+
+interface TargetUserRow {
+  email?: unknown;
+  name?: unknown;
+}
+
+interface AuthUserRow {
+  id: string;
+  email?: string;
+}
 
 const jsonResponse = (body: Record<string, string>, status: number) =>
   new Response(JSON.stringify(body), {
@@ -67,11 +78,13 @@ export default async function resetUserPasswordHandler(request: Request): Promis
 
     const { data: targetRows, error: targetError } = await supabase
       .from("users")
-      .select("email")
+      .select("email, name")
       .eq("id", userId)
       .limit(1);
     if (targetError) throw targetError;
-    const targetEmail = targetRows?.[0]?.email;
+    const targetRow = (targetRows as TargetUserRow[] | null)?.[0];
+    const targetEmail = targetRow?.email;
+    const targetName = targetRow?.name;
     if (typeof targetEmail !== "string" || !targetEmail.trim()) {
       return jsonResponse({ error: "The selected user could not be found." }, 404);
     }
@@ -84,7 +97,7 @@ export default async function resetUserPasswordHandler(request: Request): Promis
       });
       if (listError) throw listError;
 
-      const targetAuthUser = authUsers.users.find(
+      const targetAuthUser = (authUsers.users as AuthUserRow[]).find(
         (user) => user.email?.trim().toLowerCase() === normalizedTargetEmail,
       );
       if (targetAuthUser) {
@@ -92,7 +105,20 @@ export default async function resetUserPasswordHandler(request: Request): Promis
           password: RESET_PASSWORD,
         });
         if (updateError) throw updateError;
-        return jsonResponse({ message: "User password reset." }, 200);
+        try {
+          await sendPasswordResetEmail(
+            supabase,
+            targetEmail.trim(),
+            typeof targetName === "string" ? targetName.trim() : "",
+          );
+          return jsonResponse({ message: "User password reset and notification email sent." }, 200);
+        } catch (emailError) {
+          console.error("Password reset succeeded but notification email failed:", emailError);
+          return jsonResponse({
+            message: "User password reset.",
+            warning: "Password reset succeeded, but the notification email could not be sent.",
+          }, 200);
+        }
       }
 
       if (authUsers.users.length < USERS_PER_PAGE) break;
