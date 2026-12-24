@@ -95,6 +95,19 @@ interface EmployeeRecord {
   email?: string | null;
 }
 
+interface UserRecord {
+  id: string | number;
+  name?: string | null;
+  emp_id?: string | number | null;
+  email?: string | null;
+  role?: string | null;
+  clearance?: string | null;
+  editor?: string | boolean | null;
+  sensitive_data?: string | boolean | null;
+  last_active?: string | null;
+  [key: string]: unknown;
+}
+
 const ATTENDANCE_SUBOPTIONS = [
   { key: ATTENDANCE_EDIT_KEY, label: 'Editing Privileges' },
   { key: ATTENDANCE_TRANSFERS_KEY, label: 'Transfers Page' },
@@ -803,14 +816,14 @@ export default function Users() {
   // Toggle for showing module icons
   const [showModuleIcons, setShowModuleIcons] = useState(false);
   const [fetchingData, setfetchingData] = useState(false);
-  const [users, setUsers] = useState([]);
+  const [users, setUsers] = useState<UserRecord[]>([]);
   const [usersError, setUsersError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
 
   const filteredUsers = useMemo(() => {
     if (!searchQuery.trim()) return users;
     const query = searchQuery.toLowerCase().trim();
-    return users.filter((user: any) => {
+    return users.filter((user) => {
       const nameMatch = (user.name || "").toLowerCase().includes(query);
       const emailMatch = (user.email || "").toLowerCase().includes(query);
       return nameMatch || emailMatch;
@@ -1007,7 +1020,10 @@ export default function Users() {
   // Use refreshCurrentUserData from AuthProvider context
 
 
-  const updateLocalCache = async (email: string, updatedData: any) => {
+  const updateLocalCache = async (
+    email: string,
+    updatedData: Partial<UserRecord>,
+  ) => {
     try {
       // Only update cache if the updated user is the current logged-in user
       if (currentUserData?.email === email) {
@@ -1123,9 +1139,11 @@ export default function Users() {
 
       if (error) throw error;
 
-      let fetchedData: any = querySnapshot || [];
+      let fetchedData: UserRecord[] = (querySnapshot || []) as UserRecord[];
 
-      const userEmpIds = fetchedData.map((u: any) => String(u.emp_id)).filter(Boolean);
+      const userEmpIds = fetchedData
+        .map((user) => String(user.emp_id ?? ""))
+        .filter(Boolean);
       if (userEmpIds.length > 0) {
         const { data: empData, error: empErr } = await supabase
           .from('employees')
@@ -1133,8 +1151,11 @@ export default function Users() {
           .in('emp_id', userEmpIds);
 
         if (!empErr && empData) {
-          fetchedData = fetchedData.map((user: any) => {
-            const emp = empData.find((e: any) => String(e.emp_id) === String(user.emp_id));
+          fetchedData = fetchedData.map((user) => {
+            const emp = empData.find(
+              (e: { emp_id?: string | number | null }) =>
+                String(e.emp_id) === String(user.emp_id),
+            );
             return {
               ...user,
               name: emp?.name || user.name
@@ -1143,7 +1164,7 @@ export default function Users() {
         }
       }
 
-      fetchedData.sort((a: any, b: any) => {
+      fetchedData.sort((a, b) => {
         const timeA = a.last_active ? new Date(a.last_active).getTime() : 0;
         const timeB = b.last_active ? new Date(b.last_active).getTime() : 0;
         return timeB - timeA;
@@ -1176,7 +1197,7 @@ export default function Users() {
       }
 
       const recordId = recordsSnapshot[0].id;
-      const updatedData: Record<string, any> = {
+      const updatedData: Record<string, string> = {
         role: role || "profile",  // system access role
         clearance: clearance || "{}",
         editor: editor || "false",
@@ -1189,7 +1210,7 @@ export default function Users() {
           acc[key] = value;
         }
         return acc;
-      }, {} as Record<string, any>);
+      }, {} as Record<string, string>);
 
       // Update both the user doc and the corresponding record with the role
       await supabase.from("users").update(filteredData).eq("id", docid);
@@ -1449,12 +1470,14 @@ export default function Users() {
                 <span style={{ fontSize: "0.9rem", fontWeight: 500 }}>No users found matching "{searchQuery}"</span>
               </div>
             )}
-            {filteredUsers.map((user: any) => {
+            {filteredUsers.map((user) => {
               // Parse clearance for this user
               let userModulePermissions: Record<string, boolean> = {};
               try {
                 userModulePermissions = JSON.parse(user.clearance || '{}');
-              } catch { }
+              } catch (error) {
+                console.error("Unable to parse user clearance permissions:", error);
+              }
               return (
 
                 <div key={user.id} style={{ display: "flex", flexDirection: "column", height: "100%", border: "" }}>
@@ -1468,14 +1491,14 @@ export default function Users() {
                           toast.error("Action blocked");
                           return;
                         }
-                        setDocid(user.id);
+                        setDocid(String(user.id));
                         setUserDialog(true);
                         setDisplayName(user.name || "");
                         setDisplayEmail(user.email || "");
                         setRole(user.role || "profile");
                         setClearance(user.clearance || "{}");
-                        setEditor(user.editor || "false");
-                        setSensitiveData(user.sensitive_data || "false");
+                        setEditor(String(user.editor ?? "false"));
+                        setSensitiveData(String(user.sensitive_data ?? "false"));
                       }}
                       icon={
                         user.role == "admin" || user.role == "site_admin" ? (
