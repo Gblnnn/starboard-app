@@ -14,6 +14,7 @@ import { Navigate } from "react-router-dom";
 import AutoReports from "./auto-reports";
 import CompanyMaster from "./company-master";
 import HolidayMaster from "./holiday-master";
+import EmailConfiguration from "./email-config";
 
 const masters = [
   { id: "employees", label: "Employee Master", component: EmployeeManage },
@@ -28,6 +29,7 @@ const masters = [
   { id: "assets", label: "Assets Master", component: AssetMaster },
   { id: "companies", label: "Company Master", component: CompanyMaster },
   { id: "auto-reports", label: "Auto Reports", component: AutoReports },
+  { id: "email-config", label: "Email Configuration", component: EmailConfiguration },
 ] as const;
 
 export default function Administrator() {
@@ -58,7 +60,7 @@ export default function Administrator() {
           ))}
         </nav>
         <div className="mt-5 min-w-0">
-          {activeMaster === "break-timing" ? <ProjectTimingBreak embedMode /> : activeMaster === "users" ? <Users /> : <MasterPage />}
+          {activeMaster === "break-timing" ? <ProjectTimingBreak embedMode /> : activeMaster === "users" ? <Users /> : activeMaster === "email-config" ? <EmailConfiguration embedMode /> : <MasterPage />}
         </div>
       </div>
     </main>
