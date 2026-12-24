@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import AccessDenied from "./petty-cash-management/AccessDenied";
 
-const CONFIG_ID = "petty_cash";
+const CONFIG_ID = "starboard";
 
 const INPUT_STYLE: React.CSSProperties = {
   width: "100%",
@@ -86,8 +86,15 @@ export default function EmailConfiguration({ embedMode = false }: { embedMode?: 
           });
           setPasswordConfigured(Boolean(data.smtp_password_secret_id));
         }
-      } catch (error: any) {
-        toast.error(error?.message || "Failed to load email configuration");
+      } catch (error: unknown) {
+        const message =
+          typeof error === "object" &&
+          error !== null &&
+          "message" in error &&
+          typeof error.message === "string"
+            ? error.message
+            : "Failed to load email configuration";
+        toast.error(message);
       } finally {
         if (isMounted) setLoading(false);
       }
@@ -155,8 +162,15 @@ export default function EmailConfiguration({ embedMode = false }: { embedMode?: 
       setSmtpPassword("");
       setPasswordConfigured(true);
       toast.success("Email configuration saved");
-    } catch (error: any) {
-      toast.error(error?.message || "Failed to save email configuration");
+    } catch (error: unknown) {
+      const message =
+        typeof error === "object" &&
+        error !== null &&
+        "message" in error &&
+        typeof error.message === "string"
+          ? error.message
+          : "Failed to save email configuration";
+      toast.error(message);
     } finally {
       setSaving(false);
     }
