@@ -28,8 +28,8 @@ const masters = [
   { id: "users", label: "Users", component: Users },
   { id: "assets", label: "Assets Master", component: AssetMaster },
   { id: "companies", label: "Company Master", component: CompanyMaster },
-  { id: "auto-reports", label: "Auto Reports", component: AutoReports },
   { id: "email-config", label: "Email Configuration", component: EmailConfiguration },
+  { id: "auto-reports", label: "Auto Reports", component: AutoReports },
 ] as const;
 
 export default function Administrator() {
