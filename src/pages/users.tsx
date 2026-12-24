@@ -1055,7 +1055,7 @@ export default function Users() {
         response = await fetch("/.netlify/functions/create-user", { method: "POST", headers, body });
       }
       const responseText = await response.text();
-      let result: { error?: string } = {};
+      let result: { error?: string; message?: string; warning?: string } = {};
       try {
         const parsedResult: unknown = responseText ? JSON.parse(responseText) : {};
         if (!parsedResult || typeof parsedResult !== "object" || Array.isArray(parsedResult)) {
@@ -1229,13 +1229,13 @@ export default function Users() {
       }
 
       const responseText = await response.text();
-      let result: { error?: string } = {};
+      let result: { error?: string; message?: string; warning?: string } = {};
       try {
         const parsedResult: unknown = responseText ? JSON.parse(responseText) : {};
         if (!parsedResult || typeof parsedResult !== "object" || Array.isArray(parsedResult)) {
           throw new Error("The response body was not a JSON object.");
         }
-        result = parsedResult as { error?: string };
+        result = parsedResult as { error?: string; message?: string; warning?: string };
       } catch {
         const responseSummary = responseText.trim().slice(0, 180);
         throw new Error(
@@ -1249,7 +1249,11 @@ export default function Users() {
       }
 
       setResetPasswordDialog(false);
-      message.success("User password reset successfully.");
+      if (result.warning) {
+        message.warning(result.warning);
+      } else {
+        message.success(result.message || "User password reset successfully.");
+      }
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       console.error("Error resetting user password:", error);
