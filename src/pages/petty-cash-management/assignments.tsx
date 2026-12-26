@@ -6,7 +6,7 @@ import {
   AlertCircle, Check, ChevronDown, Loader2, Plus, Search, UserCog, X,
 } from "lucide-react";
 import moment from "moment";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { type PettyCashUser, formatOMR, normalizeVerifierId } from "./types";
 import AccessDenied from "./AccessDenied";
@@ -262,6 +262,7 @@ export default function Assignments() {
   const isAdmin = userData?.role === "admin";
 
   const [assignments, setAssignments] = useState<PettyCashUser[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
@@ -442,7 +443,24 @@ export default function Assignments() {
     }
   };
 
-  const grouped = assignments.reduce<Record<string, PettyCashUser[]>>((acc, a) => {
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const filteredAssignments = useMemo(() => {
+    if (!normalizedSearch) return assignments;
+
+    return assignments.filter((assignment) =>
+      [
+        assignment.project_code,
+        assignment.emp_id,
+        assignment.custodian_name,
+        assignment.approver_id,
+        normalizeVerifierId(assignment.verifier_id),
+        assignment.finapprover_id,
+        assignment.active ? "active" : "inactive",
+      ].some((value) => String(value || "").toLowerCase().includes(normalizedSearch))
+    );
+  }, [assignments, normalizedSearch]);
+
+  const grouped = filteredAssignments.reduce<Record<string, PettyCashUser[]>>((acc, a) => {
     if (!acc[a.project_code]) acc[a.project_code] = [];
     acc[a.project_code].push(a);
     return acc;
@@ -473,8 +491,41 @@ export default function Assignments() {
       />
 
       <div className="pc-page-content" style={{ paddingTop: "5rem", padding: "5rem 1rem 2rem", maxWidth: 680, margin: "0 auto" }}>
+        <div style={{ position: "relative", marginBottom: "1rem" }}>
+          <Search width="0.9rem" height="0.9rem" style={{ position: "absolute", left: "0.75rem", top: "50%", transform: "translateY(-50%)", opacity: 0.5, pointerEvents: "none" }} />
+          <input
+            type="search"
+            aria-label="Search petty cash assignments"
+            placeholder="Search project, custodian, approver, verifier..."
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            style={{
+              width: "100%",
+              boxSizing: "border-box",
+              padding: "0.65rem 2.25rem 0.65rem 2.25rem",
+              borderRadius: "0.65rem",
+              border: "1px solid rgba(100,100,100,0.2)",
+              fontSize: "0.85rem",
+              fontFamily: "inherit",
+            }}
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              aria-label="Clear assignment search"
+              onClick={() => setSearchQuery("")}
+              style={{ position: "absolute", right: "0.6rem", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", cursor: "pointer", padding: "0.15rem", display: "flex", opacity: 0.55 }}
+            >
+              <X width="0.9rem" height="0.9rem" />
+            </button>
+          )}
+        </div>
         {loading ? (
           <div style={{ textAlign: "center", padding: "3rem" }}><Loader2 className="animate-spin" /></div>
+        ) : filteredAssignments.length === 0 ? (
+          <div style={{ textAlign: "center", padding: "2.5rem 1rem", color: "#64748b", fontSize: "0.85rem" }}>
+            {searchQuery.trim() ? "No assignments match your search." : "No petty cash assignments found."}
+          </div>
         ) : (
           Object.entries(grouped).map(([projectCode, list]) => (
             <div key={projectCode} style={{ marginBottom: "1.25rem" }}>
