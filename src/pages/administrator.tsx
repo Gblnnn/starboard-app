@@ -17,18 +17,18 @@ import HolidayMaster from "./holiday-master";
 import EmailConfiguration from "./email-config";
 
 const masters = [
-  { id: "employees", label: "Employee Master", component: EmployeeManage },
+  { id: "employees", label: "Employees", component: EmployeeManage },
   { id: "projects", label: "Projects", component: ProjectsMaster },
   { id: "devices", label: "Punching Devices", component: DevicesMaster },
-  { id: "break-timing", label: "Project Break Timing", component: ProjectTimingBreak },
+  { id: "break-timing", label: "Break Timing", component: ProjectTimingBreak },
   { id: "holidays", label: "Holidays", component: HolidayMaster },
-  { id: "vehicles", label: "Vehicles Master", component: VehicleLogBook },
-  { id: "shift", label: "Shift Master", component: ShiftMaster },
+  { id: "vehicles", label: "Vehicles", component: VehicleLogBook },
+  { id: "shift", label: "Shifts", component: ShiftMaster },
   { id: "project-shifts", label: "Project Shifts", component: ProjectShifts },
   { id: "users", label: "Users", component: Users },
-  { id: "assets", label: "Assets Master", component: AssetMaster },
-  { id: "companies", label: "Company Master", component: CompanyMaster },
-  { id: "email-config", label: "Email Configuration", component: EmailConfiguration },
+  { id: "assets", label: "Assets", component: AssetMaster },
+  { id: "companies", label: "Company", component: CompanyMaster },
+  { id: "email-config", label: "Email", component: EmailConfiguration },
   { id: "auto-reports", label: "Auto Reports", component: AutoReports },
 ] as const;
 
