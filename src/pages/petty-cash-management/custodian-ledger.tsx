@@ -41,7 +41,14 @@ async function loadAllPages<T>(
 export default function CustodianLedger() {
   const { userData } = useAuth();
   const empId = userData?.emp_id ? String(userData.emp_id) : null;
-  const { loading: accessLoading, canAccessDashboard, isAdmin, isApprover, isFinanceApprover } = usePettyCashAccess();
+  const {
+    loading: accessLoading,
+    canAccessDashboard,
+    isAdmin,
+    isApprover,
+    isVerifier,
+    isFinanceApprover,
+  } = usePettyCashAccess();
   const canViewAll = isAdmin || isApprover || isFinanceApprover;
 
   const [custodianIds, setCustodianIds] = useState<string[]>([]);
@@ -59,7 +66,11 @@ export default function CustodianLedger() {
     const loadCustodians = async () => {
       try {
         let query = supabase.from("pettycash_user").select("emp_id").eq("active", true);
-        if (!canViewAll && empId) query = query.eq("emp_id", empId);
+        if (!canViewAll && isVerifier && empId) {
+          query = query.eq("verifier_id", empId);
+        } else if (!canViewAll && empId) {
+          query = query.eq("emp_id", empId);
+        }
         const { data, error } = await query;
         if (error) throw error;
 
@@ -80,7 +91,7 @@ export default function CustodianLedger() {
       }
     };
     void loadCustodians();
-  }, [accessLoading, canViewAll, empId]);
+  }, [accessLoading, canViewAll, isVerifier, empId]);
 
   const loadLedger = async (custodianId: string | null = selectedEmpId) => {
     if (!custodianId) {
