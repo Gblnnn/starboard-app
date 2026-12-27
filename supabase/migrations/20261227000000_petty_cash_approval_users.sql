@@ -56,9 +56,29 @@ ON CONFLICT (emp_id, role) DO NOTHING;
 
 ALTER TABLE public.petty_cash_approval_users ENABLE ROW LEVEL SECURITY;
 
-DROP POLICY IF EXISTS "pc_approval_users_all" ON public.petty_cash_approval_users;
-CREATE POLICY "pc_approval_users_all" ON public.petty_cash_approval_users
-  FOR ALL TO authenticated USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "pc_approval_users_read" ON public.petty_cash_approval_users;
+CREATE POLICY "pc_approval_users_read" ON public.petty_cash_approval_users
+  FOR SELECT TO authenticated USING (true);
+
+DROP POLICY IF EXISTS "pc_approval_users_admin_write" ON public.petty_cash_approval_users;
+CREATE POLICY "pc_approval_users_admin_write" ON public.petty_cash_approval_users
+  FOR ALL TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM public.users AS app_user
+      WHERE lower(app_user.email) = lower(auth.jwt() ->> 'email')
+        AND app_user.role = 'admin'
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1
+      FROM public.users AS app_user
+      WHERE lower(app_user.email) = lower(auth.jwt() ->> 'email')
+        AND app_user.role = 'admin'
+    )
+  );
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.petty_cash_approval_users TO authenticated;
 
