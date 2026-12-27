@@ -1,24 +1,26 @@
 import { supabase } from "@/lib/supabase";
 import type { PettyCashRequest, PettyCashSubmission } from "./types";
+import {
+  loadPettyCashApprovalRoles,
+  PETTY_CASH_APPROVAL_ROLES,
+} from "./approvalRoles";
 
 export async function loadAssignedPendingApprovals(empId: string): Promise<{
   requests: PettyCashRequest[];
   submissions: PettyCashSubmission[];
 }> {
-  const { data: assignments, error: assignmentError } = await supabase
-    .from("pettycash_user")
-    .select("emp_id, project_code, approver_id, verifier_id")
-    .eq("active", true);
-  if (assignmentError) throw assignmentError;
+  const [roles, assignmentResult] = await Promise.all([
+    loadPettyCashApprovalRoles(empId),
+    supabase
+      .from("pettycash_user")
+      .select("emp_id, project_code, verifier_id")
+      .eq("active", true)
+      .eq("verifier_id", empId),
+  ]);
+  if (assignmentResult.error) throw assignmentResult.error;
 
-  const approvalAssignments = new Set(
-    (assignments || [])
-      .filter((assignment) => assignment.approver_id === empId)
-      .map((assignment) => `${assignment.project_code}:${assignment.emp_id}`),
-  );
   const verificationAssignments = new Set(
-    (assignments || [])
-      .filter((assignment) => assignment.verifier_id?.trim().toLowerCase() === empId.toLowerCase())
+    (assignmentResult.data || [])
       .map((assignment) => `${assignment.project_code}:${assignment.emp_id}`),
   );
   const [requestResult, submissionResult] = await Promise.all([
@@ -41,19 +43,17 @@ export async function loadAssignedPendingApprovals(empId: string): Promise<{
       request.status === "pending_verification"
         ? request.verifier_id === empId ||
           verificationAssignments.has(`${request.project_code}:${request.emp_id}`)
-        : request.approver_id === empId ||
-          approvalAssignments.has(`${request.project_code}:${request.emp_id}`)
+        : roles.has(PETTY_CASH_APPROVAL_ROLES.requestApproval)
     ).map((request) => request.status === "pending_verification"
       ? { ...request, verifier_id: empId }
-      : { ...request, approver_id: empId }),
+      : request),
     submissions: (submissionResult.data || []).filter((submission) =>
       submission.status === "pending_verification"
         ? submission.verifier_id === empId ||
           verificationAssignments.has(`${submission.project_code}:${submission.emp_id}`)
-        : submission.petty_cash_approver_id === empId ||
-          approvalAssignments.has(`${submission.project_code}:${submission.emp_id}`)
+        : roles.has(PETTY_CASH_APPROVAL_ROLES.billApproval)
     ).map((submission) => submission.status === "pending_verification"
       ? { ...submission, verifier_id: empId }
-      : { ...submission, petty_cash_approver_id: empId }),
+      : submission),
   };
 }
