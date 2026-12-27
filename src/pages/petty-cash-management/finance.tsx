@@ -85,7 +85,12 @@ async function loadEmployeeNames(empIds: string[]): Promise<Record<string, strin
 export default function Finance() {
   const { userData } = useAuth();
   const empId = userData?.emp_id ? String(userData.emp_id) : null;
-  const { loading: accessLoading, canAccessFinance } = usePettyCashAccess();
+  const {
+    loading: accessLoading,
+    canAccessFinance,
+    isFinancePaymentRecorder,
+    isFinanceReimbursementRecorder,
+  } = usePettyCashAccess();
 
   const [tab, setTab] = useState<"funding" | "reimbursements">("funding");
   const [approvedRequests, setApprovedRequests] = useState<FundingRequest[]>([]);
@@ -166,13 +171,31 @@ export default function Finance() {
   };
 
   useEffect(() => {
+    if (accessLoading) return;
     const init = async () => {
       setLoading(true);
-      await Promise.all([loadFunding(), loadReimbursements()]);
+      await Promise.all([
+        isFinancePaymentRecorder ? loadFunding() : Promise.resolve(),
+        isFinanceReimbursementRecorder ? loadReimbursements() : Promise.resolve(),
+      ]);
       setLoading(false);
     };
     init();
-  }, []);
+  }, [
+    accessLoading,
+    isFinancePaymentRecorder,
+    isFinanceReimbursementRecorder,
+  ]);
+
+  useEffect(() => {
+    if (
+      !accessLoading &&
+      !isFinancePaymentRecorder &&
+      isFinanceReimbursementRecorder
+    ) {
+      setTab("reimbursements");
+    }
+  }, [accessLoading, isFinancePaymentRecorder, isFinanceReimbursementRecorder]);
 
   useEffect(() => {
     if (!printRequest) return;
@@ -193,6 +216,9 @@ export default function Finance() {
     setPaying(true);
     try {
       if (payDialog.type === "funding") {
+        if (!isFinancePaymentRecorder) {
+          throw new Error("You do not have permission to record funding payments.");
+        }
         const request = approvedRequests.find((item) => item.id === payDialog.id);
         if (!request) throw new Error("Funding request is no longer available. Reload and try again.");
         const result = await supabase.rpc("pc_record_funding_payment", {
@@ -214,6 +240,9 @@ export default function Finance() {
         });
         toast.success(`Payment of ${formatOMR(amount)} recorded`);
       } else {
+        if (!isFinanceReimbursementRecorder) {
+          throw new Error("You do not have permission to record reimbursements.");
+        }
         const submission = approvedSubmissions.find((item) => item.submission_id === payDialog.id);
         if (!submission) throw new Error("Bill submission is no longer available. Reload and try again.");
         const { error } = await supabase.rpc("pc_record_reimbursement_payment", {
@@ -239,7 +268,10 @@ export default function Finance() {
       setPayAmount("");
       setPayDate(moment().format("YYYY-MM-DD"));
       setPayRef("");
-      await Promise.all([loadFunding(), loadReimbursements()]);
+      await Promise.all([
+        isFinancePaymentRecorder ? loadFunding() : Promise.resolve(),
+        isFinanceReimbursementRecorder ? loadReimbursements() : Promise.resolve(),
+      ]);
     } catch (err: any) {
       toast.error(err?.message || "Payment failed");
     } finally {
@@ -263,7 +295,10 @@ export default function Finance() {
       <div className="pc-page-content" style={{ paddingTop: "5rem", padding: "5rem 1rem 2rem", maxWidth: 680, margin: "0 auto" }}>
         {/* Tab switcher */}
         <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1.25rem", background: "rgba(100,100,100,0.07)", borderRadius: "0.75rem", padding: "0.25rem" }}>
-          {(["funding", "reimbursements"] as const).map((t) => (
+          {([
+            { id: "funding", show: isFinancePaymentRecorder },
+            { id: "reimbursements", show: isFinanceReimbursementRecorder },
+          ] as const).filter((item) => item.show).map(({ id: t }) => (
             <button
               key={t}
               onClick={() => setTab(t)}
