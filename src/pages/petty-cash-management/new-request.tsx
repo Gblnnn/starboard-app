@@ -17,7 +17,6 @@ interface ProjectOption {
   emp_id: string;
   assignment_id: number;
   balance: number;
-  approver_id: string | null;
   verifier_id: string | null;
 }
 
@@ -102,7 +101,7 @@ export default function NewRequest() {
         const { data, error } = empId
           ? await supabase
             .from("pettycash_user")
-            .select("id, project_code, emp_id, approver_id, verifier_id")
+            .select("id, project_code, emp_id, verifier_id")
             .eq("emp_id", empId)
             .eq("active", true)
           : { data: [], error: null };
@@ -122,7 +121,6 @@ export default function NewRequest() {
               emp_id: a.emp_id,
               assignment_id: a.id,
               balance: Number(bal?.available_balance ?? 0),
-              approver_id: a.approver_id,
               verifier_id: a.verifier_id,
             };
           })
@@ -134,7 +132,6 @@ export default function NewRequest() {
               emp_id: empId || "",
               assignment_id: 0,
               balance: 0,
-              approver_id: null,
               verifier_id: null,
             }),
           }))
@@ -279,7 +276,6 @@ export default function NewRequest() {
           emp_id: empId,
           particulars: particulars.trim(),
           request_amount: amount,
-          approver_id: selectedProjectData?.approver_id ?? null,
           verifier_id: verifierId,
           status: verifierId ? "pending_verification" : "pending_approval",
           created_by: empId,
