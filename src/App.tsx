@@ -90,6 +90,7 @@ const PettyCashSubmitBills = lazy(() => import("./pages/petty-cash-management/su
 const PettyCashApprovals = lazy(() => import("./pages/petty-cash-management/approvals"));
 const PettyCashFinance = lazy(() => import("./pages/petty-cash-management/finance"));
 const PettyCashAssignments = lazy(() => import("./pages/petty-cash-management/assignments"));
+const PettyCashApprovalUsers = lazy(() => import("./pages/petty-cash-management/approval-users"));
 const PettyCashCategories = lazy(() => import("./pages/petty-cash-management/categories"));
 const PettyCashDashboard = lazy(() => import("./pages/petty-cash-management/dashboard"));
 const PettyCashCustodianLedger = lazy(() => import("./pages/petty-cash-management/custodian-ledger"));
@@ -249,6 +250,7 @@ export default function App() {
             <Route path="/petty-cash/approvals" element={<PettyCashApprovals />} />
             <Route path="/petty-cash/finance" element={<PettyCashFinance />} />
             <Route path="/petty-cash/assignments" element={<PettyCashAssignments />} />
+            <Route path="/petty-cash/approval-users" element={<PettyCashApprovalUsers />} />
             <Route path="/petty-cash/categories" element={<PettyCashCategories />} />
             <Route path="/petty-cash/dashboard" element={<PettyCashDashboard />} />
             <Route path="/petty-cash/custodian-ledger" element={<PettyCashCustodianLedger />} />
