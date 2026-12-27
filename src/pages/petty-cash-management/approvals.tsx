@@ -44,6 +44,18 @@ const INPUT_STYLE: React.CSSProperties = {
   boxSizing: "border-box",
 };
 
+function getErrorMessage(error: unknown, fallback: string): string {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "message" in error &&
+    typeof error.message === "string"
+  ) {
+    return error.message;
+  }
+  return fallback;
+}
+
 async function loadCustodianNames(empIds: string[]): Promise<Record<string, string>> {
   const uniqueIds = [...new Set(empIds)];
   if (uniqueIds.length === 0) return {};
@@ -61,7 +73,12 @@ export default function Approvals() {
   const { userData } = useAuth();
   const empId = userData?.emp_id ? String(userData.emp_id) : null;
   const isAdmin = userData?.role === "admin";
-  const { loading: accessLoading, canAccessApprovals } = usePettyCashAccess();
+  const {
+    loading: accessLoading,
+    canAccessApprovals,
+    isRequestApprover,
+    isBillApprover,
+  } = usePettyCashAccess();
   const [searchParams] = useSearchParams();
 
   const [tab, setTab] = useState<"requests" | "submissions">(
@@ -126,8 +143,8 @@ export default function Approvals() {
         ...request,
         custodian_name: custodianNames[request.emp_id] || "",
       })));
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to load pending requests");
+    } catch (error) {
+      toast.error(getErrorMessage(error, "Failed to load pending requests"));
     } finally {
       setLoadingReq(false);
     }
@@ -170,8 +187,8 @@ export default function Approvals() {
         }));
       }
       setPendingSubmissions(submissions);
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to load pending submissions");
+    } catch (error) {
+      toast.error(getErrorMessage(error, "Failed to load pending submissions"));
     } finally {
       setLoadingSub(false);
     }
@@ -208,7 +225,9 @@ export default function Approvals() {
         }
       }
     }
-    const rows = (data || []).map((r: any) => ({
+    const rows = (data || []).map((r: PettyCashTransaction & {
+      petty_cash_expense_category?: { category_name?: string | null } | null;
+    }) => ({
       ...r,
       category_name: r.petty_cash_expense_category?.category_name || "",
       exp_project_name: r.exp_project_code ? projectNames.get(r.exp_project_code) || "" : "",
@@ -329,8 +348,8 @@ export default function Approvals() {
       setActionRemarks("");
       setActionAmount("");
       loadPendingRequests();
-    } catch (err: any) {
-      toast.error(err?.message || "Action failed");
+    } catch (error) {
+      toast.error(getErrorMessage(error, "Action failed"));
     } finally {
       setActionLoading(false);
     }
@@ -546,8 +565,8 @@ export default function Approvals() {
       setActionAmount("");
       setSelectedSubmissionIds([]);
       loadPendingSubmissions();
-    } catch (err: any) {
-      toast.error(err?.message || "Action failed");
+    } catch (error) {
+      toast.error(getErrorMessage(error, "Action failed"));
     } finally {
       setActionLoading(false);
     }
@@ -557,14 +576,14 @@ export default function Approvals() {
     req.status === "pending_verification" && (isAdmin || req.verifier_id === empId);
 
   const canApproveRequest = (req: PettyCashRequest) =>
-    req.status === "pending_approval" && (isAdmin || req.approver_id === empId);
+    req.status === "pending_approval" && (isAdmin || isRequestApprover);
 
   const canVerifySubmission = (sub: PettyCashSubmission) =>
     sub.status === "pending_verification" && (isAdmin || sub.verifier_id === empId);
 
   const canApproveSubPC = (sub: PettyCashSubmission) =>
     sub.status === "pending_petty_cash_approval" &&
-    (isAdmin || sub.petty_cash_approver_id === empId);
+    (isAdmin || isBillApprover);
 
   const selectableSubmissionIds = pendingSubmissions
     .filter(canApproveSubPC)
