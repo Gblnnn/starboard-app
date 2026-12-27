@@ -272,9 +272,7 @@ export default function Assignments() {
   const [editTarget, setEditTarget] = useState<PettyCashUser | null>(null);
   const [formProject, setFormProject] = useState("");
   const [formEmpId, setFormEmpId] = useState("");
-  const [formApprover, setFormApprover] = useState("");
   const [formVerifier, setFormVerifier] = useState("");
-  const [formFinApprover, setFormFinApprover] = useState("");
   const [formOpBalance, setFormOpBalance] = useState("0");
   const [formOpDate, setFormOpDate] = useState(moment().format("YYYY-MM-DD"));
   const [formLoading, setFormLoading] = useState(false);
@@ -333,9 +331,7 @@ export default function Assignments() {
     setEditTarget(null);
     setFormProject("");
     setFormEmpId("");
-    setFormApprover("");
     setFormVerifier("");
-    setFormFinApprover("");
     setFormOpBalance("0");
     setFormOpDate(moment().format("YYYY-MM-DD"));
     setCreateDialog(true);
@@ -345,9 +341,7 @@ export default function Assignments() {
     setEditTarget(a);
     setFormProject(a.project_code);
     setFormEmpId(a.emp_id);
-    setFormApprover(a.approver_id || "");
     setFormVerifier(normalizeVerifierId(a.verifier_id) || "");
-    setFormFinApprover(a.finapprover_id || "");
     setFormOpBalance(String(a.op_balance));
     setFormOpDate(a.op_date || moment().format("YYYY-MM-DD"));
     setCreateDialog(true);
@@ -360,9 +354,9 @@ export default function Assignments() {
       if (editTarget) {
         // Update existing
         const { error } = await supabase.from("pettycash_user").update({
-          approver_id: formApprover || null,
           verifier_id: formVerifier || null,
-          finapprover_id: formFinApprover || null,
+          approver_id: null,
+          finapprover_id: null,
           op_balance: parseFloat(formOpBalance) || 0,
           op_date: formOpDate || null,
           updated_at: new Date().toISOString(),
@@ -382,9 +376,9 @@ export default function Assignments() {
         const { error } = await supabase.from("pettycash_user").insert({
           project_code: formProject,
           emp_id: formEmpId,
-          approver_id: formApprover || null,
           verifier_id: formVerifier || null,
-          finapprover_id: formFinApprover || null,
+          approver_id: null,
+          finapprover_id: null,
           op_balance: parseFloat(formOpBalance) || 0,
           op_date: formOpDate || null,
           active: true,
@@ -452,9 +446,7 @@ export default function Assignments() {
         assignment.project_code,
         assignment.emp_id,
         assignment.custodian_name,
-        assignment.approver_id,
         normalizeVerifierId(assignment.verifier_id),
-        assignment.finapprover_id,
         assignment.active ? "active" : "inactive",
       ].some((value) => String(value || "").toLowerCase().includes(normalizedSearch))
     );
@@ -496,7 +488,7 @@ export default function Assignments() {
           <input
             type="search"
             aria-label="Search petty cash assignments"
-            placeholder="Search project, custodian, approver, verifier..."
+            placeholder="Search project, custodian, verifier..."
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
             style={{
@@ -542,7 +534,7 @@ export default function Assignments() {
                         Custodian: {a.emp_id}{a.custodian_name ? ` — ${a.custodian_name}` : ""}
                       </p>
                       <p style={{ fontSize: "0.72rem", color: "#64748b" }}>
-                        Approver: {a.approver_id || "—"} · Verifier: {normalizeVerifierId(a.verifier_id) || "—"} · Finance: {a.finapprover_id || "—"}
+                        Verifier: {normalizeVerifierId(a.verifier_id) || "—"}
                       </p>
                       <p style={{ fontSize: "0.72rem", color: "#64748b" }}>
                         Opening: {formatOMR(a.op_balance)} {a.op_date ? `· ${moment(a.op_date).format("DD MMM YYYY")}` : ""}
@@ -620,36 +612,10 @@ export default function Assignments() {
               </div>
             )}
             <div style={{ marginBottom: "1rem" }}>
-              <label style={LABEL_STYLE}>Petty Cash Approver</label>
-              <SearchableSelect
-                value={formApprover}
-                onChange={setFormApprover}
-                options={employees.map((e) => ({
-                  value: e.emp_id,
-                  label: `${e.emp_id} — ${e.name}`,
-                }))}
-                placeholder="— None —"
-                allowClear
-              />
-            </div>
-            <div style={{ marginBottom: "1rem" }}>
               <label style={LABEL_STYLE}>Petty Cash Verifier</label>
               <SearchableSelect
                 value={formVerifier}
                 onChange={setFormVerifier}
-                options={employees.map((e) => ({
-                  value: e.emp_id,
-                  label: `${e.emp_id} — ${e.name}`,
-                }))}
-                placeholder="— None —"
-                allowClear
-              />
-            </div>
-            <div style={{ marginBottom: "1rem" }}>
-              <label style={LABEL_STYLE}>Finance Approver</label>
-              <SearchableSelect
-                value={formFinApprover}
-                onChange={setFormFinApprover}
                 options={employees.map((e) => ({
                   value: e.emp_id,
                   label: `${e.emp_id} — ${e.name}`,
