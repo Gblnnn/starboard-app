@@ -3,11 +3,11 @@ import Back from "@/components/back";
 import { supabase } from "@/lib/supabase";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  AlertCircle, CheckSquare, FileText, Fuel, Loader2, Printer,
-  Plus, Send, Square, Trash2,
+  AlertCircle, Check, CheckSquare, ChevronDown, FileText, Fuel, Loader2,
+  Printer, Plus, Search, Send, Square, Trash2, X,
 } from "lucide-react";
 import moment from "moment";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
@@ -90,6 +90,185 @@ const LABEL_STYLE: React.CSSProperties = {
   opacity: 0.7,
 };
 
+interface SearchableOption {
+  value: string;
+  label: string;
+}
+
+function SearchableSelect({
+  value,
+  onChange,
+  options,
+  placeholder,
+  disabled = false,
+  allowClear = false,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  options: SearchableOption[];
+  placeholder: string;
+  disabled?: boolean;
+  allowClear?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const containerRef = useRef<HTMLDivElement>(null);
+  const selectedOption = options.find((option) => option.value === value);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    if (open) document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [open]);
+
+  const normalizedQuery = query.trim().toLowerCase();
+  const filteredOptions = options.filter((option) =>
+    option.label.toLowerCase().includes(normalizedQuery) ||
+    option.value.toLowerCase().includes(normalizedQuery)
+  );
+
+  return (
+    <div ref={containerRef} style={{ position: "relative", width: "100%" }}>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => {
+          if (!disabled) {
+            setOpen((previous) => !previous);
+            setQuery("");
+          }
+        }}
+        style={{
+          ...SELECT_STYLE,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          cursor: disabled ? "not-allowed" : "pointer",
+          textAlign: "left",
+          color: selectedOption ? "#111" : "rgba(100,100,100,0.6)",
+        }}
+      >
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>
+          {selectedOption?.label || placeholder}
+        </span>
+        <ChevronDown
+          width="0.95rem"
+          style={{
+            transition: "transform 0.2s ease",
+            transform: open ? "rotate(180deg)" : "rotate(0deg)",
+            opacity: 0.6,
+            flexShrink: 0,
+          }}
+        />
+      </button>
+
+      {open && (
+        <div style={{
+          position: "absolute",
+          top: "calc(100% + 4px)",
+          left: 0,
+          right: 0,
+          zIndex: 150,
+          background: "#fff",
+          border: "1px solid rgba(100,100,100,0.25)",
+          borderRadius: "0.75rem",
+          boxShadow: "0 10px 25px -5px rgba(0,0,0,0.2)",
+          padding: "0.5rem",
+        }}>
+          <div style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "0.4rem",
+            padding: "0.4rem 0.6rem",
+            borderRadius: "0.5rem",
+            border: "1px solid rgba(100,100,100,0.2)",
+            marginBottom: "0.4rem",
+          }}>
+            <Search width="0.85rem" style={{ opacity: 0.5, flexShrink: 0 }} />
+            <input
+              autoFocus
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Type to search..."
+              style={{
+                width: "100%",
+                border: "none",
+                background: "transparent",
+                outline: "none",
+                fontSize: "0.82rem",
+                fontFamily: "inherit",
+              }}
+            />
+            {query && (
+              <button type="button" onClick={() => setQuery("")} style={{ background: "none", border: "none", cursor: "pointer", padding: 0, display: "flex" }}>
+                <X width="0.8rem" />
+              </button>
+            )}
+          </div>
+          <div style={{ maxHeight: "180px", overflowY: "auto" }}>
+            {allowClear && (
+              <button
+                type="button"
+                onClick={() => {
+                  onChange("");
+                  setOpen(false);
+                }}
+                style={{
+                  width: "100%",
+                  textAlign: "left",
+                  padding: "0.5rem 0.6rem",
+                  borderRadius: "0.45rem",
+                  border: "none",
+                  background: !value ? "rgba(30,58,95,0.1)" : "transparent",
+                  cursor: "pointer",
+                  fontSize: "0.82rem",
+                }}
+              >
+                {placeholder}
+              </button>
+            )}
+            {filteredOptions.length === 0 ? (
+              <div style={{ padding: "0.75rem", textAlign: "center", fontSize: "0.8rem", opacity: 0.6 }}>No results found</div>
+            ) : filteredOptions.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => {
+                  onChange(option.value);
+                  setOpen(false);
+                }}
+                style={{
+                  width: "100%",
+                  textAlign: "left",
+                  padding: "0.5rem 0.6rem",
+                  borderRadius: "0.45rem",
+                  border: "none",
+                  background: option.value === value ? "rgba(30,58,95,0.1)" : "transparent",
+                  color: option.value === value ? "#1e3a5f" : "inherit",
+                  fontWeight: option.value === value ? 700 : 400,
+                  fontSize: "0.82rem",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "0.5rem",
+                }}
+              >
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{option.label}</span>
+                {option.value === value && <Check width="0.85rem" style={{ flexShrink: 0 }} />}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function SubmitBills() {
   const { userData } = useAuth();
   const navigate = useNavigate();
@@ -131,6 +310,7 @@ export default function SubmitBills() {
   const [printStatus, setPrintStatus] = useState<BillReportPrintStatus | null>(null);
 
   const selectedAssignment = assignments.find((a) => a.project_code === selectedProject);
+  const projectNameByCode = new Map(projects.map((project) => [project.project_code, project.project_name]));
   const projectOptions = isAdmin
     ? projects.map((project) => ({
       ...project,
@@ -138,7 +318,7 @@ export default function SubmitBills() {
     }))
     : assignments.map((assignment) => ({
       project_code: assignment.project_code,
-      project_name: "",
+      project_name: projectNameByCode.get(assignment.project_code) || "",
       assignment,
     }));
   const statusesForPrint = printStatus === "pending"
@@ -159,8 +339,6 @@ export default function SubmitBills() {
       submission.petty_cash_approver_id!,
       `${submission.approver_name || "Unknown"} (${submission.petty_cash_approver_id})`,
     ])).values()];
-  const projectNameByCode = new Map(projects.map((project) => [project.project_code, project.project_name]));
-
   const loadBillSubmissions = async () => {
     if (!empId && !isAdmin) {
       toast.error("Employee ID not found");
@@ -550,16 +728,24 @@ export default function SubmitBills() {
           ) : projectOptions.length === 0 ? (
             <p style={{ color: "#dc2626", fontSize: "0.85rem" }}>{isAdmin ? "No active projects are available." : "You have no active petty cash assignments."}</p>
           ) : (
-            <select id="pc-sub-project" value={selectedProject} onChange={(e) => { setSelectedProject(e.target.value); setBills([]); setSelectedFuelIds(new Set()); setReportLoaded(false); setBillReportRows([]); }} style={SELECT_STYLE}>
-              <option value="" style={{ backgroundColor: "#fff", color: "#111" }}>— Select Project —</option>
-              {projectOptions.map((project) => (
-                <option key={project.project_code} value={project.project_code} style={{ backgroundColor: "#fff", color: "#111" }}>
-                  {project.project_code}{project.assignment
-                    ? ` · Balance: ${formatOMR(project.assignment.available_balance)}`
-                    : project.project_name ? ` — ${project.project_name}` : ""}
-                </option>
-              ))}
-            </select>
+            <SearchableSelect
+              value={selectedProject}
+              onChange={(projectCode) => {
+                setSelectedProject(projectCode);
+                setBills([]);
+                setSelectedFuelIds(new Set());
+                setReportLoaded(false);
+                setBillReportRows([]);
+              }}
+              options={projectOptions.map((project) => ({
+                value: project.project_code,
+                label: `${project.project_code}${project.project_name ? ` — ${project.project_name}` : ""}${project.assignment
+                  ? ` · Balance: ${formatOMR(project.assignment.available_balance)}`
+                  : ""}`,
+              }))}
+              placeholder="— Select Project —"
+              allowClear
+            />
           )}
         </div>
 
@@ -609,32 +795,34 @@ export default function SubmitBills() {
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
             <div style={{ gridColumn: "1/-1" }}>
               <label style={LABEL_STYLE}>Category *</label>
-              <select id="pc-new-category" value={newCategoryId} onChange={(e) => setNewCategoryId(e.target.value ? Number(e.target.value) : "")} style={SELECT_STYLE}>
-                <option value="" style={{ backgroundColor: "#fff", color: "#111" }}>— Select —</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id} style={{ backgroundColor: "#fff", color: "#111" }}>{c.category_name}</option>
-                ))}
-              </select>
+              <SearchableSelect
+                value={newCategoryId === "" ? "" : String(newCategoryId)}
+                onChange={(value) => setNewCategoryId(value ? Number(value) : "")}
+                options={categories.map((category) => ({
+                  value: String(category.id),
+                  label: category.category_name,
+                }))}
+                placeholder="— Select —"
+                allowClear
+              />
             </div>
             <div style={{ gridColumn: "1/-1" }}>
               <label style={LABEL_STYLE}>Expense Project *</label>
-              <select
-                id="pc-new-exp-project"
+              <SearchableSelect
                 value={newExpenseProjectCode}
-                onChange={(event) => setNewExpenseProjectCode(event.target.value)}
-                style={SELECT_STYLE}
+                onChange={setNewExpenseProjectCode}
+                options={[
+                  ...projects.map((project) => ({
+                    value: project.project_code,
+                    label: `${project.project_code} — ${project.project_name}`,
+                  })),
+                  ...(!projects.some((project) => project.project_code === newExpenseProjectCode) && newExpenseProjectCode
+                    ? [{ value: newExpenseProjectCode, label: newExpenseProjectCode }]
+                    : []),
+                ]}
+                placeholder="— Select Expense Project —"
                 disabled={!selectedProject}
-              >
-                {!newExpenseProjectCode && <option value="" style={{ backgroundColor: "#fff", color: "#111" }}>— Select Expense Project —</option>}
-                {newExpenseProjectCode && !projects.some((project) => project.project_code === newExpenseProjectCode) && (
-                  <option value={newExpenseProjectCode} style={{ backgroundColor: "#fff", color: "#111" }}>{newExpenseProjectCode}</option>
-                )}
-                {projects.map((project) => (
-                  <option key={project.project_code} value={project.project_code} style={{ backgroundColor: "#fff", color: "#111" }}>
-                    {project.project_code} — {project.project_name}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
             <div>
               <label style={LABEL_STYLE}>Bill Date *</label>
