@@ -13,6 +13,7 @@ import {
   Loader2,
   Plus,
   RefreshCw,
+  UserCog,
   Wallet,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -230,6 +231,7 @@ export default function PettyCashIndex() {
             { label: "Custodian Ledger", icon: <BookOpen width="1.25rem" />, path: "/petty-cash/custodian-ledger", badge: 0, color: "#0f766e", show: canAccessDashboard },
             { label: "Categories", icon: <FileText width="1.25rem" />, path: "/petty-cash/categories", badge: 0, color: "#0891b2", show: canAccessCategories },
             { label: "Assignments", icon: <AlertCircle width="1.25rem" />, path: "/petty-cash/assignments", badge: 0, color: "#16a34a", show: canManageAssignments },
+            { label: "Approval Users", icon: <UserCog width="1.25rem" />, path: "/petty-cash/approval-users", badge: 0, color: "#d97706", show: canManageAssignments },
           ]
             .filter(item => item.show !== false)
             .map((item) => (
