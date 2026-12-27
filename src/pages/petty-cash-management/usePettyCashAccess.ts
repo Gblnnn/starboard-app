@@ -1,14 +1,23 @@
 import { useAuth } from "@/components/AuthProvider";
 import { supabase } from "@/lib/supabase";
 import { useEffect, useState } from "react";
+import {
+  loadPettyCashApprovalRoles,
+  PETTY_CASH_APPROVAL_ROLES,
+} from "./approvalRoles";
 
 export interface PettyCashPermissions {
   loading: boolean;
   isAdmin: boolean;
   isCustodian: boolean;
   isApprover: boolean;
+  isRequestApprover: boolean;
+  isBillApprover: boolean;
   isVerifier: boolean;
   isFinanceApprover: boolean;
+  isFinancePaymentRecorder: boolean;
+  isFinanceReimbursementRecorder: boolean;
+  isFinanceReportViewer: boolean;
   canAccessDashboard: boolean;
   canAccessFinance: boolean;
   canAccessCategories: boolean;
@@ -34,8 +43,13 @@ export function usePettyCashAccess(): PettyCashPermissions {
   const [loading, setLoading] = useState(true);
   const [isCustodian, setIsCustodian] = useState(false);
   const [isApprover, setIsApprover] = useState(false);
+  const [isRequestApprover, setIsRequestApprover] = useState(false);
+  const [isBillApprover, setIsBillApprover] = useState(false);
   const [isVerifier, setIsVerifier] = useState(false);
   const [isFinanceApprover, setIsFinanceApprover] = useState(false);
+  const [isFinancePaymentRecorder, setIsFinancePaymentRecorder] = useState(false);
+  const [isFinanceReimbursementRecorder, setIsFinanceReimbursementRecorder] = useState(false);
+  const [isFinanceReportViewer, setIsFinanceReportViewer] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -45,8 +59,13 @@ export function usePettyCashAccess(): PettyCashPermissions {
         if (isMounted) {
           setIsCustodian(true);
           setIsApprover(true);
+          setIsRequestApprover(true);
+          setIsBillApprover(true);
           setIsVerifier(true);
           setIsFinanceApprover(true);
+          setIsFinancePaymentRecorder(true);
+          setIsFinanceReimbursementRecorder(true);
+          setIsFinanceReportViewer(true);
           setLoading(false);
         }
         return;
@@ -56,33 +75,63 @@ export function usePettyCashAccess(): PettyCashPermissions {
         if (isMounted) {
           setIsCustodian(false);
           setIsApprover(false);
+          setIsRequestApprover(false);
+          setIsBillApprover(false);
           setIsVerifier(false);
           setIsFinanceApprover(false);
+          setIsFinancePaymentRecorder(false);
+          setIsFinanceReimbursementRecorder(false);
+          setIsFinanceReportViewer(false);
           setLoading(false);
         }
         return;
       }
 
       try {
-        const { data, error } = await supabase
-          .from("pettycash_user")
-          .select("emp_id, approver_id, verifier_id, finapprover_id")
-          .eq("active", true)
-          .or(`emp_id.eq.${empId},approver_id.eq.${empId},verifier_id.eq.${empId},finapprover_id.eq.${empId}`);
+        const [roles, assignmentResult] = await Promise.all([
+          loadPettyCashApprovalRoles(empId),
+          supabase
+            .from("pettycash_user")
+            .select("emp_id, verifier_id")
+            .eq("active", true)
+            .or(`emp_id.eq.${empId},verifier_id.eq.${empId}`),
+        ]);
 
-        if (error) throw error;
+        if (assignmentResult.error) throw assignmentResult.error;
 
-        const hasCustodian = (data || []).some((r) => String(r.emp_id) === empId);
-        const hasApprover = (data || []).some((r) => String(r.approver_id) === empId);
-        const hasVerifier = (data || []).some((r) => String(r.verifier_id).trim().toLowerCase() === empId.toLowerCase());
-        const hasFinApprover =
-          isFinanceRole || (data || []).some((r) => String(r.finapprover_id) === empId);
+        const assignmentData = assignmentResult.data || [];
+        const hasCustodian = assignmentData.some((row) => String(row.emp_id) === empId);
+        const hasVerifier = assignmentData.some((row) =>
+          String(row.verifier_id).trim().toLowerCase() === empId.toLowerCase()
+        );
+        const hasRequestApprover =
+          roles.has(PETTY_CASH_APPROVAL_ROLES.requestApproval);
+        const hasBillApprover =
+          roles.has(PETTY_CASH_APPROVAL_ROLES.billApproval);
+        const hasFinancePaymentRecorder =
+          roles.has(PETTY_CASH_APPROVAL_ROLES.financeRecordPayment);
+        const hasFinanceReimbursementRecorder =
+          roles.has(PETTY_CASH_APPROVAL_ROLES.financeReimbursement);
+        const hasFinanceReportViewer =
+          roles.has(PETTY_CASH_APPROVAL_ROLES.financeReports);
+        const hasFinanceApprover =
+          isFinanceRole ||
+          hasFinancePaymentRecorder ||
+          hasFinanceReimbursementRecorder ||
+          hasFinanceReportViewer;
 
         if (isMounted) {
           setIsCustodian(hasCustodian);
-          setIsApprover(hasApprover);
+          setIsRequestApprover(hasRequestApprover);
+          setIsBillApprover(hasBillApprover);
+          setIsApprover(hasRequestApprover || hasBillApprover);
           setIsVerifier(hasVerifier);
-          setIsFinanceApprover(hasFinApprover);
+          setIsFinanceApprover(hasFinanceApprover);
+          setIsFinancePaymentRecorder(isFinanceRole || hasFinancePaymentRecorder);
+          setIsFinanceReimbursementRecorder(
+            isFinanceRole || hasFinanceReimbursementRecorder
+          );
+          setIsFinanceReportViewer(isFinanceRole || hasFinanceReportViewer);
         }
       } catch (err) {
         console.error("Error evaluating petty cash permissions:", err);
@@ -102,10 +151,16 @@ export function usePettyCashAccess(): PettyCashPermissions {
     isAdmin,
     isCustodian: isAdmin || isCustodian,
     isApprover: isAdmin || isApprover,
+    isRequestApprover: isAdmin || isRequestApprover,
+    isBillApprover: isAdmin || isBillApprover,
     isVerifier: isAdmin || isVerifier,
     isFinanceApprover: isAdmin || isFinanceApprover,
+    isFinancePaymentRecorder: isAdmin || isFinancePaymentRecorder,
+    isFinanceReimbursementRecorder: isAdmin || isFinanceReimbursementRecorder,
+    isFinanceReportViewer: isAdmin || isFinanceReportViewer,
     canAccessDashboard: isAdmin || isCustodian || isFinanceApprover || isApprover || isVerifier,
-    canAccessFinance: isAdmin || isFinanceApprover,
+    canAccessFinance:
+      isAdmin || isFinancePaymentRecorder || isFinanceReimbursementRecorder,
     canAccessCategories: isAdmin || isFinanceApprover,
     canAccessApprovals: isAdmin || isApprover || isVerifier,
     canRequestCash: isAdmin || isCustodian,
