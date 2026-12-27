@@ -37,7 +37,6 @@ interface ProjectAssignment {
   emp_id: string;
   assignment_id: number;
   available_balance: number;
-  approver_id: string | null;
   verifier_id: string | null;
 }
 
@@ -316,7 +315,7 @@ export default function SubmitBills() {
         const { data, error } = empId
           ? await supabase
             .from("pettycash_user")
-            .select("id, project_code, emp_id, approver_id, verifier_id")
+            .select("id, project_code, emp_id, verifier_id")
             .eq("emp_id", empId)
             .eq("active", true)
           : { data: [], error: null };
@@ -335,7 +334,6 @@ export default function SubmitBills() {
               emp_id: a.emp_id,
               assignment_id: a.id,
               available_balance: Number(bal?.available_balance ?? 0),
-              approver_id: a.approver_id,
               verifier_id: a.verifier_id,
             };
           })
@@ -485,7 +483,7 @@ export default function SubmitBills() {
           emp_id: empId,
           submitted_by: empId,
           verifier_id: verifierId,
-          petty_cash_approver_id: selectedAssignment?.approver_id ?? null,
+          petty_cash_approver_id: null,
           status: verifierId ? "pending_verification" : "pending_petty_cash_approval",
         })
         .select("id, submission_number")
