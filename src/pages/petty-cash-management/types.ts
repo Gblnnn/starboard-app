@@ -199,6 +199,7 @@ export const statusLabel: Record<string, string> = {
   cancelled: 'Cancelled',
   pending_petty_cash_approval: 'Pending PC Approval',
   returned_for_correction: 'Returned',
+  recorded: 'Recorded',
 };
 
 export const statusColor: Record<string, string> = {
@@ -212,4 +213,5 @@ export const statusColor: Record<string, string> = {
   cancelled: '#6b7280',
   partially_paid: '#ea580c',
   returned_for_correction: '#b45309',
+  recorded: '#1e3a5f',
 };
