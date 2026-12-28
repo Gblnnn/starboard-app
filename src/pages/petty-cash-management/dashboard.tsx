@@ -55,7 +55,7 @@ interface ActivityBillLine {
 
 interface ActivityReportRow {
   id: number;
-  kind: "Cash Request" | "Bill Submission";
+  kind: "Cash Request" | "Bill Submission" | "Balance Transfer";
   date: string;
   reference: string;
   status: string;
@@ -81,6 +81,13 @@ interface ActivityReportRow {
   approvalRemarks: string | null;
   lines: ActivityBillLine[];
   payments: ActivityPayment[];
+  destinationProjectCode?: string;
+  destinationEmpId?: string;
+  destinationCustodianName?: string;
+  transferAmount?: number;
+  transferReference?: string | null;
+  remarks?: string | null;
+  recordedBy?: string | null;
 }
 
 interface RequestActivitySource {
@@ -149,6 +156,21 @@ interface SubmissionActivitySource {
     payment_reference: string | null;
     recorded_by: string;
   }[];
+}
+
+interface TransferActivitySource {
+  id: number;
+  transfer_number: string;
+  source_project_code: string;
+  source_emp_id: string;
+  destination_project_code: string;
+  destination_emp_id: string;
+  transfer_amount: number;
+  transfer_date: string;
+  transfer_reference: string | null;
+  remarks: string | null;
+  recorded_by: string;
+  created_at: string;
 }
 
 const REPORT_PAGE_SIZE = 1000;
@@ -312,12 +334,18 @@ export default function Dashboard() {
         transactionsQuery = transactionsQuery.in("emp_id", custodianIds);
       }
 
-      const [receiptsResult, transactionsResult] = await Promise.all([
+      const [receiptsResult, transactionsResult, transfersResult] = await Promise.all([
         receiptsQuery,
         transactionsQuery,
+        supabase
+          .from("petty_cash_balance_transfer")
+          .select("id,transfer_number,source_project_code,source_emp_id,destination_project_code,destination_emp_id,transfer_amount,transfer_date,transfer_reference,remarks")
+          .lte("transfer_date", toDate)
+          .order("transfer_date"),
       ]);
       if (receiptsResult.error) throw receiptsResult.error;
       if (transactionsResult.error) throw transactionsResult.error;
+      if (transfersResult.error) throw transfersResult.error;
 
       const requestIds = [...new Set((receiptsResult.data || []).map((payment) => payment.request_id))];
       const submissionIds = [...new Set((transactionsResult.data || []).map((transaction) => transaction.submission_id))];
@@ -386,6 +414,44 @@ export default function Dashboard() {
           receipts: 0,
           payments: approvedAmount,
         });
+      });
+
+      (transfersResult.data || []).forEach((transfer) => {
+        const sourceIsSelected = assignments.some((assignment) =>
+          assignment.project_code === transfer.source_project_code &&
+          assignment.emp_id === transfer.source_emp_id
+        );
+        const destinationIsSelected = assignments.some((assignment) =>
+          assignment.project_code === transfer.destination_project_code &&
+          assignment.emp_id === transfer.destination_emp_id
+        );
+        const transferReference = transfer.transfer_reference ? ` (Ref: ${transfer.transfer_reference})` : "";
+        const remarks = transfer.remarks ? ` — ${transfer.remarks}` : "";
+
+        if (sourceIsSelected) {
+          events.push({
+            id: `transfer-out-${transfer.id}`,
+            date: transfer.transfer_date,
+            reference: transfer.transfer_number,
+            project_code: transfer.source_project_code,
+            emp_id: transfer.source_emp_id,
+            details: `Balance transferred to ${transfer.destination_project_code} / ${transfer.destination_emp_id}${transferReference}${remarks}`,
+            receipts: 0,
+            payments: Number(transfer.transfer_amount),
+          });
+        }
+        if (destinationIsSelected) {
+          events.push({
+            id: `transfer-in-${transfer.id}`,
+            date: transfer.transfer_date,
+            reference: transfer.transfer_number,
+            project_code: transfer.destination_project_code,
+            emp_id: transfer.destination_emp_id,
+            details: `Balance received from ${transfer.source_project_code} / ${transfer.source_emp_id}${transferReference}${remarks}`,
+            receipts: Number(transfer.transfer_amount),
+            payments: 0,
+          });
+        }
       });
 
       events.sort((a, b) =>
@@ -478,6 +544,23 @@ export default function Dashboard() {
         return query.range(from, to);
       });
 
+      const transferRows = await loadReportPages<TransferActivitySource>((from, to) =>
+        supabase
+          .from("petty_cash_balance_transfer")
+          .select("id,transfer_number,source_project_code,source_emp_id,destination_project_code,destination_emp_id,transfer_amount,transfer_date,transfer_reference,remarks,recorded_by,created_at")
+          .gte("transfer_date", fromDate)
+          .lte("transfer_date", toDate)
+          .order("transfer_date", { ascending: false })
+          .range(from, to)
+      );
+      const filteredTransferRows = transferRows.filter((transfer) => {
+        const sourceMatches = (!selectedProject || transfer.source_project_code === selectedProject) &&
+          (!selectedEmpId || transfer.source_emp_id === selectedEmpId);
+        const destinationMatches = (!selectedProject || transfer.destination_project_code === selectedProject) &&
+          (!selectedEmpId || transfer.destination_emp_id === selectedEmpId);
+        return sourceMatches || destinationMatches;
+      });
+
       const categoryIds = [...new Set(submissionRows.flatMap((submission) =>
         (submission.petty_cash_transaction || []).map((line) => line.expense_category_id)
       ))];
@@ -496,6 +579,11 @@ export default function Dashboard() {
           submission.emp_id, submission.submitted_by, submission.verifier_id,
           submission.petty_cash_approver_id, submission.fin_approver_id,
           ...(submission.petty_cash_reimbursement_payment || []).map((payment) => payment.recorded_by),
+        ]),
+        ...filteredTransferRows.flatMap((transfer) => [
+          transfer.source_emp_id,
+          transfer.destination_emp_id,
+          transfer.recorded_by,
         ]),
       ].filter((id): id is string => Boolean(id))));
       const { data: employees, error: employeesError } = employeeIds.length
@@ -607,7 +695,44 @@ export default function Dashboard() {
         };
       });
 
-      setActivityReportRows([...requestActivity, ...submissionActivity].sort((a, b) =>
+      const transferActivity: ActivityReportRow[] = filteredTransferRows.map((transfer) => ({
+        id: transfer.id,
+        kind: "Balance Transfer",
+        date: transfer.transfer_date,
+        reference: transfer.transfer_number,
+        status: "recorded",
+        projectCode: transfer.source_project_code,
+        empId: transfer.source_emp_id,
+        custodianName: getName(transfer.source_emp_id),
+        summary: `Transferred to ${transfer.destination_project_code} / ${getName(transfer.destination_emp_id)} (${transfer.destination_emp_id})`,
+        requestAmount: null,
+        claimedAmount: null,
+        verifiedAmount: null,
+        approvedAmount: Number(transfer.transfer_amount),
+        paidAmount: 0,
+        outstanding: null,
+        createdBy: getPersonLabel(transfer.recorded_by),
+        createdAt: transfer.created_at,
+        verifierId: null,
+        verifiedDate: null,
+        verifierRemarks: null,
+        approverId: null,
+        approvalDate: null,
+        financeApproverId: null,
+        financeApprovalDate: null,
+        approvalRemarks: transfer.remarks,
+        lines: [],
+        payments: [],
+        destinationProjectCode: transfer.destination_project_code,
+        destinationEmpId: transfer.destination_emp_id,
+        destinationCustodianName: getName(transfer.destination_emp_id),
+        transferAmount: Number(transfer.transfer_amount),
+        transferReference: transfer.transfer_reference,
+        remarks: transfer.remarks,
+        recordedBy: getPersonLabel(transfer.recorded_by),
+      }));
+
+      setActivityReportRows([...requestActivity, ...submissionActivity, ...transferActivity].sort((a, b) =>
         b.date.localeCompare(a.date) || a.reference.localeCompare(b.reference)
       ));
       setActivityReportLoaded(true);
@@ -816,7 +941,7 @@ export default function Dashboard() {
 
               {activityReportLoaded && activityReportRows.length === 0 && (
                 <p style={{ textAlign: "center", color: "#64748b", padding: "1.5rem 0.5rem" }}>
-                  No petty cash requests or bill submissions in this date range.
+                  No petty cash requests, bill submissions, or balance transfers in this date range.
                 </p>
               )}
               {activityReportLoaded && activityReportRows.length > 0 && (
@@ -841,23 +966,33 @@ export default function Dashboard() {
                         </p>
                         <p style={{ fontSize: "0.82rem", marginBottom: "0.75rem", overflowWrap: "anywhere" }}>{row.summary}</p>
 
-                        <div className="pc-activity-metrics">
+                        {row.kind === "Balance Transfer" && (
+                          <div className="pc-activity-workflow" style={{ marginBottom: "0.75rem" }}>
+                            <p><strong>Transfer amount:</strong> {formatOMR(row.transferAmount || 0)}</p>
+                            <p><strong>Destination:</strong> {row.destinationProjectCode} / {row.destinationCustodianName} ({row.destinationEmpId})</p>
+                            {row.transferReference && <p><strong>Reference:</strong> {row.transferReference}</p>}
+                            {row.remarks && <p><strong>Remarks:</strong> {row.remarks}</p>}
+                            <p><strong>Recorded by:</strong> {row.recordedBy || "—"} · {moment(row.createdAt).format("DD MMM YYYY, HH:mm")}</p>
+                          </div>
+                        )}
+
+                        {row.kind !== "Balance Transfer" && <div className="pc-activity-metrics">
                           {row.requestAmount !== null && <div><span>Requested</span><strong>{formatOMR(row.requestAmount)}</strong></div>}
                           {row.claimedAmount !== null && <div><span>Claimed</span><strong>{formatOMR(row.claimedAmount)}</strong></div>}
                           <div><span>Verified</span><strong>{row.verifiedAmount === null ? "—" : formatOMR(row.verifiedAmount)}</strong></div>
                           <div><span>Approved</span><strong>{row.approvedAmount === null ? "—" : formatOMR(row.approvedAmount)}</strong></div>
                           <div><span>Paid</span><strong>{formatOMR(row.paidAmount)}</strong></div>
                           <div><span>Outstanding</span><strong>{row.outstanding === null ? "—" : formatOMR(row.outstanding)}</strong></div>
-                        </div>
+                        </div>}
 
-                        <div className="pc-activity-workflow">
+                        {row.kind !== "Balance Transfer" && <div className="pc-activity-workflow">
                           <p><strong>Entered by:</strong> {row.createdBy || "—"} · {moment(row.createdAt).format("DD MMM YYYY, HH:mm")}</p>
                           <p><strong>Verifier:</strong> {row.verifierId || "Not assigned"} · {row.verifiedDate ? moment(row.verifiedDate).format("DD MMM YYYY, HH:mm") : row.verifiedAmount === null ? "Not verified" : "Verified"}</p>
                           {row.verifierRemarks && <p><strong>Verifier remarks:</strong> {row.verifierRemarks}</p>}
                           <p><strong>{row.kind === "Cash Request" ? "Approver" : "Petty Cash approver"}:</strong> {row.approverId || "Not assigned"} · {row.approvalDate ? moment(row.approvalDate).format("DD MMM YYYY, HH:mm") : "No approval date"}</p>
                           {row.financeApproverId && <p><strong>Finance approver:</strong> {row.financeApproverId} · {row.financeApprovalDate ? moment(row.financeApprovalDate).format("DD MMM YYYY, HH:mm") : "No finance approval date"}</p>}
                           {row.approvalRemarks && <p><strong>Approval remarks:</strong> {row.approvalRemarks}</p>}
-                        </div>
+                        </div>}
 
                         {row.lines.length > 0 && (
                           <div className="pc-activity-table-scroll">
@@ -918,7 +1053,7 @@ export default function Dashboard() {
                 {selectedProject && <p>{selectedProject} · Custodian {selectedEmpId}</p>}
               </header>
               <p className="pc-ledger-controls" style={{ fontSize: "0.75rem", color: "#64748b", marginBottom: "0.75rem" }}>
-                Click a project balance above to view cash receipts and approved bill payments for this date range.
+                Click a project balance above to view cash receipts, approved bill payments, and petty cash balance transfers for this date range.
               </p>
 
               <div className="pc-ledger-controls" style={{ display: "flex", gap: "0.5rem", marginBottom: "1rem" }}>
@@ -934,7 +1069,7 @@ export default function Dashboard() {
 
               {ledgerLoaded && !ledgerRows.some((row) => !row.isOpeningBalance) && (
                 <p style={{ textAlign: "center", color: "#64748b", padding: "1.5rem" }}>
-                  No cash receipts or approved bills in this date range.
+                  No cash receipts, approved bills, or balance transfers in this date range.
                 </p>
               )}
               {ledgerRows.length > 0 && (
