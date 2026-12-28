@@ -4,6 +4,7 @@ import { supabase } from "@/lib/supabase";
 import { motion } from "framer-motion";
 import {
   AlertCircle,
+  ArrowRightLeft,
   BadgeDollarSign,
   BookOpen,
   CheckCircle2,
@@ -52,6 +53,8 @@ export default function PettyCashIndex() {
     isCustodian,
     isApprover,
     isFinanceApprover,
+    isFinancePaymentRecorder,
+    isFinanceReimbursementRecorder,
     canAccessDashboard,
     canAccessFinance,
     canAccessCategories,
@@ -60,6 +63,7 @@ export default function PettyCashIndex() {
     canSubmitBills,
     canManageAssignments,
   } = permissions;
+  const canTransferBalance = isAdmin || isFinancePaymentRecorder || isFinanceReimbursementRecorder;
 
   const [assignments, setAssignments] = useState<(PettyCashUser & { balance: PettyCashBalance | null })[]>([]);
   const [myRequests, setMyRequests] = useState<any[]>([]);
@@ -229,6 +233,7 @@ export default function PettyCashIndex() {
             { label: "Finance", icon: <CreditCard width="1.25rem" />, path: "/petty-cash/finance", badge: 0, color: "#7c3aed", show: canAccessFinance },
             { label: "Dashboard", icon: <BadgeDollarSign width="1.25rem" />, path: "/petty-cash/dashboard", badge: 0, color: "#1e3a5f", show: canAccessDashboard },
             { label: "Custodian Ledger", icon: <BookOpen width="1.25rem" />, path: "/petty-cash/custodian-ledger", badge: 0, color: "#0f766e", show: canAccessDashboard },
+            { label: "Balance Transfer", icon: <ArrowRightLeft width="1.25rem" />, path: "/petty-cash/balance-transfer", badge: 0, color: "#be123c", show: canTransferBalance },
             { label: "Categories", icon: <FileText width="1.25rem" />, path: "/petty-cash/categories", badge: 0, color: "#0891b2", show: canAccessCategories },
             { label: "Assignments", icon: <AlertCircle width="1.25rem" />, path: "/petty-cash/assignments", badge: 0, color: "#16a34a", show: canManageAssignments },
             { label: "Approval Users", icon: <UserCog width="1.25rem" />, path: "/petty-cash/approval-users", badge: 0, color: "#d97706", show: canManageAssignments },
