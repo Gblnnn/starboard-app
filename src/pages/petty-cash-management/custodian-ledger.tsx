@@ -23,22 +23,6 @@ interface LedgerRow {
   isOpeningBalance?: boolean;
 }
 
-interface AssignmentHistoryRow {
-  project_code: string;
-  emp_id: string;
-  op_balance: number;
-  op_date: string | null;
-  active: boolean;
-  created_at: string;
-}
-
-interface AssignmentPeriod {
-  projectCode: string;
-  startDate: string;
-  endDate: string | null;
-  openingBalance: number;
-}
-
 const PAGE_SIZE = 1000;
 
 async function loadAllPages<T>(
@@ -52,58 +36,6 @@ async function loadAllPages<T>(
     rows.push(...page);
     if (page.length < PAGE_SIZE) return rows;
   }
-}
-
-function assignmentDate(assignment: AssignmentHistoryRow): string {
-  return moment(assignment.op_date || assignment.created_at).format("YYYY-MM-DD");
-}
-
-function buildAssignmentPeriods(
-  selectedAssignments: AssignmentHistoryRow[],
-  projectHistory: AssignmentHistoryRow[]
-): AssignmentPeriod[] {
-  const historyByProject = new Map<string, AssignmentHistoryRow[]>();
-  projectHistory.forEach((assignment) => {
-    const history = historyByProject.get(assignment.project_code) || [];
-    history.push(assignment);
-    historyByProject.set(assignment.project_code, history);
-  });
-
-  const selectedKeys = new Set(
-    selectedAssignments.map((assignment) =>
-      `${assignment.project_code}:${assignment.emp_id}:${assignment.created_at}`
-    )
-  );
-  const periods: AssignmentPeriod[] = [];
-
-  historyByProject.forEach((history, projectCode) => {
-    history.sort((a, b) =>
-      moment(a.created_at).valueOf() - moment(b.created_at).valueOf()
-    );
-
-    history.forEach((assignment, index) => {
-      if (!selectedKeys.has(
-        `${assignment.project_code}:${assignment.emp_id}:${assignment.created_at}`
-      )) return;
-
-      const effectiveStart = index === 0
-        ? assignmentDate(assignment)
-        : moment(assignmentDate(assignment)).add(1, "day").format("YYYY-MM-DD");
-      const nextAssignment = history[index + 1];
-      const effectiveEnd = nextAssignment
-        ? assignmentDate(nextAssignment)
-        : null;
-
-      periods.push({
-        projectCode,
-        startDate: effectiveStart,
-        endDate: effectiveEnd,
-        openingBalance: Number(assignment.op_balance || 0),
-      });
-    });
-  });
-
-  return periods;
 }
 
 export default function CustodianLedger() {
@@ -121,7 +53,9 @@ export default function CustodianLedger() {
 
   const [custodianIds, setCustodianIds] = useState<string[]>([]);
   const [custodianNames, setCustodianNames] = useState<Record<string, string>>({});
+  const [custodianProjects, setCustodianProjects] = useState<Record<string, string[]>>({});
   const [selectedEmpId, setSelectedEmpId] = useState<string | null>(null);
+  const [selectedProjectCode, setSelectedProjectCode] = useState("all");
   const [fromDate, setFromDate] = useState(moment().startOf("month").format("YYYY-MM-DD"));
   const [toDate, setToDate] = useState(moment().format("YYYY-MM-DD"));
   const [rows, setRows] = useState<LedgerRow[]>([]);
@@ -133,7 +67,7 @@ export default function CustodianLedger() {
     if (accessLoading) return;
     const loadCustodians = async () => {
       try {
-        let query = supabase.from("pettycash_user").select("emp_id");
+        let query = supabase.from("pettycash_user").select("emp_id,project_code").eq("active", true);
         if (!canViewAll && isVerifier && empId) {
           query = query.eq("verifier_id", empId);
         } else if (!canViewAll && empId) {
@@ -145,6 +79,15 @@ export default function CustodianLedger() {
         const ids = [...new Set((data || []).map((assignment) => String(assignment.emp_id)))];
         setCustodianIds(ids);
         if (!selectedEmpId && ids.length) setSelectedEmpId(ids.includes(empId || "") ? empId : ids[0]);
+        const projectsByCustodian: Record<string, string[]> = {};
+        (data || []).forEach((assignment) => {
+          const custodianId = String(assignment.emp_id);
+          projectsByCustodian[custodianId] = [...new Set([
+            ...(projectsByCustodian[custodianId] || []),
+            assignment.project_code,
+          ])];
+        });
+        setCustodianProjects(projectsByCustodian);
 
         if (ids.length) {
           const { data: employees, error: employeeError } = await supabase
@@ -161,7 +104,10 @@ export default function CustodianLedger() {
     void loadCustodians();
   }, [accessLoading, canViewAll, isVerifier, empId]);
 
-  const loadLedger = async (custodianId: string | null = selectedEmpId) => {
+  const loadLedger = async (
+    custodianId: string | null = selectedEmpId,
+    projectCode: string | null = selectedProjectCode === "all" ? null : selectedProjectCode
+  ) => {
     if (!custodianId) {
       toast.error("Select a custodian");
       return;
@@ -174,48 +120,27 @@ export default function CustodianLedger() {
     setLoading(true);
     setLoaded(false);
     try {
-      const selectedAssignments = await loadAllPages<AssignmentHistoryRow>((from, to) => supabase
-        .from("pettycash_user")
-        .select("project_code,emp_id,op_balance,op_date,active,created_at")
-        .eq("emp_id", custodianId)
-        .order("created_at")
-        .range(from, to));
-      if (!selectedAssignments.length) {
+      const assignments = await loadAllPages<{ project_code: string; op_balance: number }>((from, to) => {
+        let query = supabase
+          .from("pettycash_user")
+          .select("project_code,op_balance")
+          .eq("active", true)
+          .eq("emp_id", custodianId);
+        if (projectCode) query = query.eq("project_code", projectCode);
+        return query.range(from, to);
+      });
+      if (!assignments.length) {
         setRows([]);
         setClosingBalance(0);
         setLoaded(true);
         return;
       }
 
-      const projectCodes = [...new Set(selectedAssignments.map((assignment) => assignment.project_code))];
-      const projectHistory = await loadAllPages<AssignmentHistoryRow>((from, to) => supabase
-        .from("pettycash_user")
-        .select("project_code,emp_id,op_balance,op_date,active,created_at")
-        .in("project_code", projectCodes)
-        .order("project_code")
-        .order("created_at")
-        .range(from, to));
-      const periods = buildAssignmentPeriods(selectedAssignments, projectHistory);
-      const relevantPeriods = periods.filter((period) =>
-        period.startDate <= toDate && (!period.endDate || period.endDate >= fromDate)
-      );
-      if (!relevantPeriods.length) {
-        setRows([]);
-        setClosingBalance(0);
-        setLoaded(true);
-        return;
-      }
-
-      const isWithinCustodianPeriod = (projectCode: string, date: string) =>
-        relevantPeriods.some((period) =>
-          period.projectCode === projectCode &&
-          period.startDate <= date &&
-          (!period.endDate || period.endDate >= date)
-        );
-
-      const openingTotal = relevantPeriods.reduce((total, period) => total + period.openingBalance, 0);
-      const openingBreakdown = relevantPeriods
-        .map((period) => `${period.projectCode}: ${formatOMR(period.openingBalance)}`)
+      const projectCodes = [...new Set(assignments.map((assignment) => assignment.project_code))];
+      const activeProjectCodes = new Set(projectCodes);
+      const openingTotal = assignments.reduce((total, assignment) => total + Number(assignment.op_balance || 0), 0);
+      const openingBreakdown = assignments
+        .map((assignment) => `${assignment.project_code}: ${formatOMR(Number(assignment.op_balance || 0))}`)
         .join("; ");
 
       const paymentRows = await loadAllPages<any>((from, to) => supabase
@@ -239,6 +164,7 @@ export default function CustodianLedger() {
         .from("petty_cash_transaction")
         .select("id,submission_id,project_code,exp_project_code,emp_id,expense_category_id,trans_date,particulars,fin_approved_amount,approved_amount,exp_amount")
         .eq("emp_id", custodianId)
+        .in("project_code", projectCodes)
         .lte("trans_date", toDate)
         .order("trans_date")
         .range(from, to));
@@ -274,7 +200,7 @@ export default function CustodianLedger() {
       paymentRows.forEach((payment) => {
         const request = requestsById.get(payment.request_id);
         if (!request) return;
-        if (!isWithinCustodianPeriod(payment.project_code, payment.payment_date)) return;
+        if (!activeProjectCodes.has(payment.project_code)) return;
         events.push({
           id: `receipt-${payment.id}`,
           date: payment.payment_date,
@@ -288,7 +214,7 @@ export default function CustodianLedger() {
       transactionRows.forEach((transaction) => {
         const submission = submissionsById.get(transaction.submission_id);
         if (!submission) return;
-        if (!isWithinCustodianPeriod(transaction.project_code, transaction.trans_date)) return;
+        if (!activeProjectCodes.has(transaction.project_code)) return;
         events.push({
           id: `payment-${transaction.id}`,
           date: transaction.trans_date,
@@ -305,7 +231,7 @@ export default function CustodianLedger() {
         const remarks = transfer.remarks ? ` — ${transfer.remarks}` : "";
         if (
           transfer.source_emp_id === custodianId &&
-          isWithinCustodianPeriod(transfer.source_project_code, transfer.transfer_date)
+          activeProjectCodes.has(transfer.source_project_code)
         ) {
           events.push({
             id: `transfer-out-${transfer.id}`,
@@ -319,7 +245,7 @@ export default function CustodianLedger() {
         }
         if (
           transfer.destination_emp_id === custodianId &&
-          isWithinCustodianPeriod(transfer.destination_project_code, transfer.transfer_date)
+          activeProjectCodes.has(transfer.destination_project_code)
         ) {
           events.push({
             id: `transfer-in-${transfer.id}`,
@@ -356,7 +282,7 @@ export default function CustodianLedger() {
           id: "opening",
           date: fromDate,
           reference: "—",
-          projectCode: "All projects",
+          projectCode: projectCode || "All projects",
           details: `Opening balance brought forward${openingBreakdown ? `\n${openingBreakdown}` : ""}`,
           receipts: 0,
           payments: 0,
@@ -375,8 +301,10 @@ export default function CustodianLedger() {
   };
 
   useEffect(() => {
-    if (selectedEmpId && !accessLoading) void loadLedger(selectedEmpId);
-  }, [selectedEmpId]);
+    if (selectedEmpId && !accessLoading) {
+      void loadLedger(selectedEmpId, selectedProjectCode === "all" ? null : selectedProjectCode);
+    }
+  }, [selectedEmpId, selectedProjectCode]);
 
   const printLedger = () => {
     const printWindow = window.open("", "_blank");
@@ -385,6 +313,7 @@ export default function CustodianLedger() {
       return;
     }
     const name = custodianNames[selectedEmpId || ""] || selectedEmpId || "";
+    const project = selectedProjectCode === "all" ? "All projects" : selectedProjectCode;
     printWindow.document.write(`
       <!doctype html><html><head><title>Custodian Ledger</title>
       <style>
@@ -399,6 +328,7 @@ export default function CustodianLedger() {
       <h2>Sohar Star United LLC</h2>
       <p>Custodian Ledger</p>
       <p>${name} (${selectedEmpId || ""})</p>
+      <p>${project}</p>
       <p>${moment(fromDate).format("DD MMM YYYY")} - ${moment(toDate).format("DD MMM YYYY")}</p>
       ${document.querySelector(".custodian-ledger-table")?.outerHTML || ""}
       </body></html>
@@ -428,12 +358,23 @@ export default function CustodianLedger() {
       />
       <div style={{ padding: "5rem 1rem 2rem", maxWidth: 1440, margin: "0 auto" }}>
         <section style={{ border: "1px solid rgba(100,100,100,0.12)", borderRadius: "1rem", padding: "1.25rem" }}>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.75rem", marginBottom: "1rem" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "0.75rem", marginBottom: "1rem" }}>
             <label style={{ fontSize: "0.72rem", fontWeight: 600 }}>Custodian
-              <select value={selectedEmpId || ""} onChange={(event) => setSelectedEmpId(event.target.value)} style={{ width: "100%", marginTop: "0.25rem", padding: "0.6rem", borderRadius: "0.5rem", border: "1px solid rgba(100,100,100,0.2)" }}>
+              <select value={selectedEmpId || ""} onChange={(event) => {
+                setSelectedEmpId(event.target.value);
+                setSelectedProjectCode("all");
+              }} style={{ width: "100%", marginTop: "0.25rem", padding: "0.6rem", borderRadius: "0.5rem", border: "1px solid rgba(100,100,100,0.2)" }}>
                 <option value="" disabled>Select custodian</option>
                 {custodianIds.map((id) => (
                   <option key={id} value={id}>{custodianNames[id] ? `${custodianNames[id]} (${id})` : id}</option>
+                ))}
+              </select>
+            </label>
+            <label style={{ fontSize: "0.72rem", fontWeight: 600 }}>Project
+              <select value={selectedProjectCode} onChange={(event) => setSelectedProjectCode(event.target.value)} disabled={!selectedEmpId} style={{ width: "100%", marginTop: "0.25rem", padding: "0.6rem", borderRadius: "0.5rem", border: "1px solid rgba(100,100,100,0.2)" }}>
+                <option value="all">All projects</option>
+                {(custodianProjects[selectedEmpId || ""] || []).map((projectCode) => (
+                  <option key={projectCode} value={projectCode}>{projectCode}</option>
                 ))}
               </select>
             </label>
