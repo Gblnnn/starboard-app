@@ -23,6 +23,22 @@ interface LedgerRow {
   isOpeningBalance?: boolean;
 }
 
+interface AssignmentHistoryRow {
+  project_code: string;
+  emp_id: string;
+  op_balance: number;
+  op_date: string | null;
+  active: boolean;
+  created_at: string;
+}
+
+interface AssignmentPeriod {
+  projectCode: string;
+  startDate: string;
+  endDate: string | null;
+  openingBalance: number;
+}
+
 const PAGE_SIZE = 1000;
 
 async function loadAllPages<T>(
@@ -36,6 +52,58 @@ async function loadAllPages<T>(
     rows.push(...page);
     if (page.length < PAGE_SIZE) return rows;
   }
+}
+
+function assignmentDate(assignment: AssignmentHistoryRow): string {
+  return moment(assignment.op_date || assignment.created_at).format("YYYY-MM-DD");
+}
+
+function buildAssignmentPeriods(
+  selectedAssignments: AssignmentHistoryRow[],
+  projectHistory: AssignmentHistoryRow[]
+): AssignmentPeriod[] {
+  const historyByProject = new Map<string, AssignmentHistoryRow[]>();
+  projectHistory.forEach((assignment) => {
+    const history = historyByProject.get(assignment.project_code) || [];
+    history.push(assignment);
+    historyByProject.set(assignment.project_code, history);
+  });
+
+  const selectedKeys = new Set(
+    selectedAssignments.map((assignment) =>
+      `${assignment.project_code}:${assignment.emp_id}:${assignment.created_at}`
+    )
+  );
+  const periods: AssignmentPeriod[] = [];
+
+  historyByProject.forEach((history, projectCode) => {
+    history.sort((a, b) =>
+      moment(a.created_at).valueOf() - moment(b.created_at).valueOf()
+    );
+
+    history.forEach((assignment, index) => {
+      if (!selectedKeys.has(
+        `${assignment.project_code}:${assignment.emp_id}:${assignment.created_at}`
+      )) return;
+
+      const effectiveStart = index === 0
+        ? assignmentDate(assignment)
+        : moment(assignmentDate(assignment)).add(1, "day").format("YYYY-MM-DD");
+      const nextAssignment = history[index + 1];
+      const effectiveEnd = nextAssignment
+        ? assignmentDate(nextAssignment)
+        : null;
+
+      periods.push({
+        projectCode,
+        startDate: effectiveStart,
+        endDate: effectiveEnd,
+        openingBalance: Number(assignment.op_balance || 0),
+      });
+    });
+  });
+
+  return periods;
 }
 
 export default function CustodianLedger() {
@@ -65,7 +133,7 @@ export default function CustodianLedger() {
     if (accessLoading) return;
     const loadCustodians = async () => {
       try {
-        let query = supabase.from("pettycash_user").select("emp_id").eq("active", true);
+        let query = supabase.from("pettycash_user").select("emp_id");
         if (!canViewAll && isVerifier && empId) {
           query = query.eq("verifier_id", empId);
         } else if (!canViewAll && empId) {
@@ -106,22 +174,48 @@ export default function CustodianLedger() {
     setLoading(true);
     setLoaded(false);
     try {
-      const { data: assignments, error: assignmentError } = await supabase
+      const selectedAssignments = await loadAllPages<AssignmentHistoryRow>((from, to) => supabase
         .from("pettycash_user")
-        .select("project_code,emp_id,op_balance,op_date")
-        .eq("active", true)
-        .eq("emp_id", custodianId);
-      if (assignmentError) throw assignmentError;
-      if (!assignments?.length) {
+        .select("project_code,emp_id,op_balance,op_date,active,created_at")
+        .eq("emp_id", custodianId)
+        .order("created_at")
+        .range(from, to));
+      if (!selectedAssignments.length) {
         setRows([]);
         setClosingBalance(0);
         setLoaded(true);
         return;
       }
 
-      const openingTotal = assignments.reduce((total, assignment) => total + Number(assignment.op_balance || 0), 0);
-      const openingBreakdown = assignments
-        .map((assignment) => `${assignment.project_code}: ${formatOMR(Number(assignment.op_balance || 0))}`)
+      const projectCodes = [...new Set(selectedAssignments.map((assignment) => assignment.project_code))];
+      const projectHistory = await loadAllPages<AssignmentHistoryRow>((from, to) => supabase
+        .from("pettycash_user")
+        .select("project_code,emp_id,op_balance,op_date,active,created_at")
+        .in("project_code", projectCodes)
+        .order("project_code")
+        .order("created_at")
+        .range(from, to));
+      const periods = buildAssignmentPeriods(selectedAssignments, projectHistory);
+      const relevantPeriods = periods.filter((period) =>
+        period.startDate <= toDate && (!period.endDate || period.endDate >= fromDate)
+      );
+      if (!relevantPeriods.length) {
+        setRows([]);
+        setClosingBalance(0);
+        setLoaded(true);
+        return;
+      }
+
+      const isWithinCustodianPeriod = (projectCode: string, date: string) =>
+        relevantPeriods.some((period) =>
+          period.projectCode === projectCode &&
+          period.startDate <= date &&
+          (!period.endDate || period.endDate >= date)
+        );
+
+      const openingTotal = relevantPeriods.reduce((total, period) => total + period.openingBalance, 0);
+      const openingBreakdown = relevantPeriods
+        .map((period) => `${period.projectCode}: ${formatOMR(period.openingBalance)}`)
         .join("; ");
 
       const paymentRows = await loadAllPages<any>((from, to) => supabase
@@ -180,6 +274,7 @@ export default function CustodianLedger() {
       paymentRows.forEach((payment) => {
         const request = requestsById.get(payment.request_id);
         if (!request) return;
+        if (!isWithinCustodianPeriod(payment.project_code, payment.payment_date)) return;
         events.push({
           id: `receipt-${payment.id}`,
           date: payment.payment_date,
@@ -193,6 +288,7 @@ export default function CustodianLedger() {
       transactionRows.forEach((transaction) => {
         const submission = submissionsById.get(transaction.submission_id);
         if (!submission) return;
+        if (!isWithinCustodianPeriod(transaction.project_code, transaction.trans_date)) return;
         events.push({
           id: `payment-${transaction.id}`,
           date: transaction.trans_date,
@@ -207,7 +303,10 @@ export default function CustodianLedger() {
       transferRows.forEach((transfer) => {
         const transferReference = transfer.transfer_reference ? ` (Ref: ${transfer.transfer_reference})` : "";
         const remarks = transfer.remarks ? ` — ${transfer.remarks}` : "";
-        if (transfer.source_emp_id === custodianId) {
+        if (
+          transfer.source_emp_id === custodianId &&
+          isWithinCustodianPeriod(transfer.source_project_code, transfer.transfer_date)
+        ) {
           events.push({
             id: `transfer-out-${transfer.id}`,
             date: transfer.transfer_date,
@@ -218,7 +317,10 @@ export default function CustodianLedger() {
             payments: Number(transfer.transfer_amount),
           });
         }
-        if (transfer.destination_emp_id === custodianId) {
+        if (
+          transfer.destination_emp_id === custodianId &&
+          isWithinCustodianPeriod(transfer.destination_project_code, transfer.transfer_date)
+        ) {
           events.push({
             id: `transfer-in-${transfer.id}`,
             date: transfer.transfer_date,
