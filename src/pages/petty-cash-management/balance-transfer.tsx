@@ -2,9 +2,9 @@ import { useAuth } from "@/components/AuthProvider";
 import Back from "@/components/back";
 import { supabase } from "@/lib/supabase";
 import { motion } from "framer-motion";
-import { ArrowRightLeft, Loader2, RefreshCw } from "lucide-react";
+import { ArrowRightLeft, ChevronDown, Loader2, RefreshCw, Search, X } from "lucide-react";
 import moment from "moment";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import AccessDenied from "./AccessDenied";
 import { formatOMR } from "./types";
@@ -45,6 +45,143 @@ const INPUT_STYLE: React.CSSProperties = {
 };
 
 const assignmentKey = (projectCode: string, empId: string) => `${projectCode}::${empId}`;
+
+interface SearchableOption {
+  value: string;
+  label: string;
+}
+
+function SearchableAssignmentSelect({
+  value,
+  onChange,
+  options,
+  placeholder,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  options: SearchableOption[];
+  placeholder: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const containerRef = useRef<HTMLDivElement>(null);
+  const selectedOption = options.find((option) => option.value === value);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    if (open) document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [open]);
+
+  const normalizedQuery = query.trim().toLowerCase();
+  const filteredOptions = options.filter((option) =>
+    option.label.toLowerCase().includes(normalizedQuery) ||
+    option.value.toLowerCase().includes(normalizedQuery)
+  );
+
+  return (
+    <div ref={containerRef} style={{ position: "relative", width: "100%", marginTop: "0.25rem" }}>
+      <button
+        type="button"
+        onClick={() => {
+          setOpen((previous) => !previous);
+          setQuery("");
+        }}
+        style={{
+          ...INPUT_STYLE,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          cursor: "pointer",
+          background: "#fff",
+          color: selectedOption ? "inherit" : "rgba(100,100,100,0.6)",
+          textAlign: "left",
+        }}
+      >
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, marginRight: "0.5rem" }}>
+          {selectedOption?.label || placeholder}
+        </span>
+        <ChevronDown
+          width="0.95rem"
+          height="0.95rem"
+          style={{ transition: "transform 0.2s ease", transform: open ? "rotate(180deg)" : "rotate(0deg)", opacity: 0.6, flexShrink: 0 }}
+        />
+      </button>
+
+      {open && (
+        <div style={{
+          position: "absolute",
+          top: "calc(100% + 4px)",
+          left: 0,
+          right: 0,
+          zIndex: 150,
+          background: "#fff",
+          border: "1px solid rgba(100,100,100,0.25)",
+          borderRadius: "0.75rem",
+          boxShadow: "0 10px 25px -5px rgba(0,0,0,0.2)",
+          padding: "0.5rem",
+        }}>
+          <div style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "0.4rem",
+            padding: "0.4rem 0.6rem",
+            borderRadius: "0.5rem",
+            border: "1px solid rgba(100,100,100,0.2)",
+            marginBottom: "0.4rem",
+          }}>
+            <Search width="0.85rem" height="0.85rem" style={{ opacity: 0.5, flexShrink: 0 }} />
+            <input
+              autoFocus
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search project or custodian..."
+              style={{ width: "100%", border: "none", background: "transparent", outline: "none", fontSize: "0.82rem", fontFamily: "inherit", color: "inherit" }}
+            />
+            {query && (
+              <button type="button" onClick={() => setQuery("")} style={{ background: "none", border: "none", cursor: "pointer", padding: 0, display: "flex" }}>
+                <X width="0.8rem" height="0.8rem" />
+              </button>
+            )}
+          </div>
+          <div style={{ maxHeight: "180px", overflowY: "auto" }}>
+            {filteredOptions.length === 0 ? (
+              <div style={{ padding: "0.75rem", textAlign: "center", fontSize: "0.8rem", opacity: 0.6 }}>No results found</div>
+            ) : filteredOptions.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => {
+                  onChange(option.value);
+                  setOpen(false);
+                }}
+                style={{
+                  width: "100%",
+                  textAlign: "left",
+                  padding: "0.5rem 0.6rem",
+                  borderRadius: "0.45rem",
+                  border: "none",
+                  background: option.value === value ? "rgba(30,58,95,0.1)" : "transparent",
+                  color: option.value === value ? "#1e3a5f" : "inherit",
+                  fontWeight: option.value === value ? 700 : 400,
+                  fontSize: "0.82rem",
+                  cursor: "pointer",
+                  display: "block",
+                }}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function BalanceTransfer() {
   const { userData } = useAuth();
@@ -221,29 +358,36 @@ export default function BalanceTransfer() {
             <div style={{ padding: "2rem", textAlign: "center" }}><Loader2 className="animate-spin" /></div>
           ) : (
             <>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
-                <label style={{ fontSize: "0.72rem", fontWeight: 600 }}>
-                  Source petty cash
-                  <select value={sourceKey} onChange={(event) => setSourceKey(event.target.value)} style={{ ...INPUT_STYLE, marginTop: "0.25rem" }}>
-                    <option value="">Select source</option>
-                    {assignments.map((assignment) => (
-                      <option key={assignment.key} value={assignment.key}>
-                        {assignment.projectCode} — {assignment.projectName || "Project"} / {assignment.custodianName || assignment.empId} ({formatOMR(assignment.availableBalance)})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label style={{ fontSize: "0.72rem", fontWeight: 600 }}>
-                  Destination petty cash
-                  <select value={destinationKey} onChange={(event) => setDestinationKey(event.target.value)} style={{ ...INPUT_STYLE, marginTop: "0.25rem" }}>
-                    <option value="">Select destination</option>
-                    {assignments.filter((assignment) => assignment.key !== sourceKey).map((assignment) => (
-                      <option key={assignment.key} value={assignment.key}>
-                        {assignment.projectCode} — {assignment.projectName || "Project"} / {assignment.custodianName || assignment.empId} ({formatOMR(assignment.availableBalance)})
-                      </option>
-                    ))}
-                  </select>
-                </label>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "0.75rem" }}>
+                <div>
+                  <span style={{ fontSize: "0.72rem", fontWeight: 600 }}>Source petty cash</span>
+                  <SearchableAssignmentSelect
+                    value={sourceKey}
+                    onChange={(value) => {
+                      setSourceKey(value);
+                      if (value === destinationKey) setDestinationKey("");
+                    }}
+                    options={assignments.map((assignment) => ({
+                      value: assignment.key,
+                      label: `${assignment.projectCode} — ${assignment.projectName || "Project"} / ${assignment.custodianName || assignment.empId} (${formatOMR(assignment.availableBalance)})`,
+                    }))}
+                    placeholder="Select source"
+                  />
+                </div>
+                <div>
+                  <span style={{ fontSize: "0.72rem", fontWeight: 600 }}>Destination petty cash</span>
+                  <SearchableAssignmentSelect
+                    value={destinationKey}
+                    onChange={setDestinationKey}
+                    options={assignments
+                      .filter((assignment) => assignment.key !== sourceKey)
+                      .map((assignment) => ({
+                        value: assignment.key,
+                        label: `${assignment.projectCode} — ${assignment.projectName || "Project"} / ${assignment.custodianName || assignment.empId} (${formatOMR(assignment.availableBalance)})`,
+                      }))}
+                    placeholder="Select destination"
+                  />
+                </div>
               </div>
 
               {source && (
