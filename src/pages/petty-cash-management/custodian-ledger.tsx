@@ -168,6 +168,14 @@ export default function CustodianLedger() {
         : [];
       const categoriesById = new Map(categoryRows.map((category) => [category.id, category.category_name]));
 
+      const transferRows = await loadAllPages<any>((from, to) => supabase
+        .from("petty_cash_balance_transfer")
+        .select("id,transfer_number,source_project_code,source_emp_id,destination_project_code,destination_emp_id,transfer_amount,transfer_date,transfer_reference,remarks")
+        .or(`source_emp_id.eq.${custodianId},destination_emp_id.eq.${custodianId}`)
+        .lte("transfer_date", toDate)
+        .order("transfer_date")
+        .range(from, to));
+
       const events: Omit<LedgerRow, "runningBalance" | "isOpeningBalance">[] = [];
       paymentRows.forEach((payment) => {
         const request = requestsById.get(payment.request_id);
@@ -195,6 +203,32 @@ export default function CustodianLedger() {
           receipts: 0,
           payments: Number(transaction.fin_approved_amount ?? transaction.approved_amount ?? transaction.exp_amount),
         });
+      });
+      transferRows.forEach((transfer) => {
+        const transferReference = transfer.transfer_reference ? ` (Ref: ${transfer.transfer_reference})` : "";
+        const remarks = transfer.remarks ? ` — ${transfer.remarks}` : "";
+        if (transfer.source_emp_id === custodianId) {
+          events.push({
+            id: `transfer-out-${transfer.id}`,
+            date: transfer.transfer_date,
+            reference: transfer.transfer_number,
+            projectCode: transfer.source_project_code,
+            details: `Balance transferred to ${transfer.destination_project_code} / ${transfer.destination_emp_id}${transferReference}${remarks}`,
+            receipts: 0,
+            payments: Number(transfer.transfer_amount),
+          });
+        }
+        if (transfer.destination_emp_id === custodianId) {
+          events.push({
+            id: `transfer-in-${transfer.id}`,
+            date: transfer.transfer_date,
+            reference: transfer.transfer_number,
+            projectCode: transfer.destination_project_code,
+            details: `Balance received from ${transfer.source_project_code} / ${transfer.source_emp_id}${transferReference}${remarks}`,
+            receipts: Number(transfer.transfer_amount),
+            payments: 0,
+          });
+        }
       });
 
       events.sort((a, b) =>
