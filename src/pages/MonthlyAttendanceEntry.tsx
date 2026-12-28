@@ -2,7 +2,7 @@ import Back from '@/components/back';
 import { useAuth } from '@/components/AuthProvider';
 import { supabase } from '@/lib/supabase';
 import { CalendarDays, ChevronDown, Loader2, Save, Search } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 type Employee = {
@@ -54,6 +54,122 @@ type DayEntry = {
   punches: Punch[];
   saved: SavedTimesheet | null;
 };
+
+type SearchableProjectSelectProps = {
+  value: string;
+  projects: Project[];
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  ariaLabel: string;
+};
+
+function SearchableProjectSelect({
+  value,
+  projects,
+  onChange,
+  disabled = false,
+  ariaLabel,
+}: SearchableProjectSelectProps) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const selectedProject = projects.find((project) => project.project_code === value);
+  const filteredProjects = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return projects;
+    return projects.filter((project) =>
+      `${project.project_code} ${project.project_name ?? ''}`
+        .toLowerCase()
+        .includes(query),
+    );
+  }, [projects, search]);
+
+  useEffect(() => {
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(event.target as Node)
+      ) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={ariaLabel}
+        disabled={disabled}
+        onClick={() => {
+          setSearch('');
+          setOpen((current) => !current);
+        }}
+        className="inline-flex h-10 w-full items-center justify-between gap-2 rounded-md border border-slate-300 bg-white px-3 text-left disabled:bg-slate-100"
+      >
+        <span className="truncate">
+          {selectedProject
+            ? `${selectedProject.project_code}${selectedProject.project_name ? ` — ${selectedProject.project_name}` : ''}`
+            : 'Select project'}
+        </span>
+        <ChevronDown size={16} className="shrink-0 text-slate-400" />
+      </button>
+      {open && (
+        <div className="absolute left-0 top-11 z-50 w-full min-w-72 rounded-md border border-slate-200 bg-white p-2 shadow-lg">
+          <div className="flex items-center gap-2 rounded-md border border-slate-200 px-2">
+            <Search size={14} className="shrink-0 text-slate-400" />
+            <input
+              autoFocus
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search project code or name..."
+              aria-label="Search projects by code or name"
+              className="h-8 w-full text-sm outline-none"
+            />
+          </div>
+          <div className="mt-1 max-h-56 overflow-y-auto" role="listbox" aria-label="Projects">
+            <button
+              type="button"
+              role="option"
+              aria-selected={!value}
+              onClick={() => {
+                onChange('');
+                setOpen(false);
+              }}
+              className="w-full rounded px-2 py-2 text-left text-sm hover:bg-slate-50"
+            >
+              Select project
+            </button>
+            {filteredProjects.map((project) => (
+              <button
+                key={project.project_code}
+                type="button"
+                role="option"
+                aria-selected={value === project.project_code}
+                onClick={() => {
+                  onChange(project.project_code);
+                  setOpen(false);
+                  setSearch('');
+                }}
+                className="w-full truncate rounded px-2 py-2 text-left text-sm hover:bg-slate-50"
+              >
+                {project.project_code}{project.project_name ? ` — ${project.project_name}` : ''}
+              </button>
+            ))}
+            {!filteredProjects.length && (
+              <p className="px-2 py-2 text-sm text-slate-400">No matching projects.</p>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 const REMARK_OPTIONS = [
   'Present',
@@ -557,25 +673,21 @@ export default function MonthlyAttendanceEntry() {
                 )}
               </div>
             </div>
-            <label className="text-sm font-medium text-slate-700">
-              Default project
-              <select
-                value={defaultProjectCode}
-                onChange={(event) => {
-                  setDefaultProjectCode(event.target.value);
-                  setHasLoaded(false);
-                }}
-                disabled={loadingOptions}
-                className="mt-1 block h-10 w-full rounded-md border border-slate-300 bg-white px-3"
-              >
-                <option value="">Select project</option>
-                {projects.map((project) => (
-                  <option key={project.project_code} value={project.project_code}>
-                    {project.project_code}{project.project_name ? ` — ${project.project_name}` : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="text-sm font-medium text-slate-700">
+              <span>Default project</span>
+              <div className="mt-1">
+                <SearchableProjectSelect
+                  value={defaultProjectCode}
+                  projects={projects}
+                  onChange={(projectCode) => {
+                    setDefaultProjectCode(projectCode);
+                    setHasLoaded(false);
+                  }}
+                  disabled={loadingOptions}
+                  ariaLabel="Select default project"
+                />
+              </div>
+            </div>
             <div className="flex items-end">
               <button
                 type="button"
@@ -733,18 +845,14 @@ export default function MonthlyAttendanceEntry() {
                           />
                         </td>
                         <td className="px-3 py-3">
-                          <select
+                          <SearchableProjectSelect
                             value={entry.project_code}
-                            onChange={(event) => updateEntry(entry.date, { project_code: event.target.value })}
-                            className="h-9 w-full rounded-md border border-slate-300 bg-white px-2"
-                          >
-                            <option value="">Select project</option>
-                            {projects.map((project) => (
-                              <option key={project.project_code} value={project.project_code}>
-                                {project.project_code}{project.project_name ? ` — ${project.project_name}` : ''}
-                              </option>
-                            ))}
-                          </select>
+                            projects={projects}
+                            onChange={(projectCode) =>
+                              updateEntry(entry.date, { project_code: projectCode })
+                            }
+                            ariaLabel={`Select project for ${formatDate(entry.date)}`}
+                          />
                         </td>
                         <td className="px-3 py-3">
                           <select
