@@ -33,6 +33,12 @@ interface BackupRow {
   created_at: string;
 }
 
+type BackupDownloadRow = BackupRow;
+
+function getErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
+}
+
 interface CommandStatus {
   id: number;
   status: string;
@@ -55,7 +61,13 @@ function parseUserInfo(payload: string): DeviceUser[] {
   const users: DeviceUser[] = [];
   const seen = new Set<string>();
 
-  for (const line of payload.split(/\r?\n/).filter(Boolean)) {
+  const records = payload
+    .split(/\r?\n/)
+    .flatMap((line) => line.split(/\s+(?=USER\s+PIN=)/))
+    .map((line) => line.replace(/^USER\s+/, "").trim())
+    .filter(Boolean);
+
+  for (const line of records) {
     const params: Record<string, string> = {};
     for (const part of line.split("\t")) {
       const equals = part.indexOf("=");
@@ -239,8 +251,8 @@ export default function DeviceUserManagement() {
           throw new Error("The device returned an error for the user download.");
         }
       }
-    } catch (error: any) {
-      toast.error(error.message || "Failed to queue device download.");
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, "Failed to queue device download."));
     } finally {
       setBusy(false);
       setActiveCommand(null);
@@ -271,11 +283,12 @@ export default function DeviceUserManagement() {
           completed = true;
           break;
         }
+
       }
       if (!completed) throw new Error("The device did not acknowledge all backup commands within two minutes.");
 
       const rowsDeadline = Date.now() + 60000;
-      let rows: any[] = [];
+      let rows: BackupDownloadRow[] = [];
       while (Date.now() < rowsDeadline) {
         const { data: backupRows, error: backupError } = await supabase
           .from("device_data_backups")
@@ -303,8 +316,47 @@ export default function DeviceUserManagement() {
         "application/json",
       );
       toast.success("Device backup downloaded.");
-    } catch (error: any) {
-      toast.error(error.message || "Failed to download the device backup.");
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, "Failed to download the device backup."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function downloadLastCommandLog() {
+    if (!selectedDevice) return;
+    setBusy(true);
+    try {
+      const { data, error } = await supabase
+        .from("device_commands")
+        .select("id, device_serial, command, command_type, status, created_at, sent_at, acknowledged_at")
+        .eq("device_serial", selectedDevice)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error("No device command log is available.");
+
+      const content = [
+        `Device: ${data.device_serial}`,
+        `Command ID: ${data.id}`,
+        `Command Type: ${data.command_type}`,
+        `Status: ${data.status}`,
+        `Created: ${data.created_at}`,
+        `Sent: ${data.sent_at || "—"}`,
+        `Acknowledged: ${data.acknowledged_at || "—"}`,
+        "",
+        "Command / Worker Log:",
+        data.command || "",
+      ].join("\n");
+      downloadFile(
+        `device-command-log-${selectedDevice}-${new Date().toISOString().slice(0, 10)}.txt`,
+        content,
+        "text/plain",
+      );
+      toast.success("Latest device command log downloaded.");
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, "Failed to download the latest device log."));
     } finally {
       setBusy(false);
     }
@@ -333,8 +385,8 @@ export default function DeviceUserManagement() {
       await queueCommand(selectedDevice, command, "UPDATE_DEVICE_USER");
       toast.success(`Edit queued for device ${selectedDevice}. Employee ID/PIN was not changed.`);
       setEditingUser(null);
-    } catch (error: any) {
-      toast.error(error.message || "Failed to queue the edit.");
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, "Failed to queue the edit."));
     } finally {
       setBusy(false);
     }
@@ -351,8 +403,8 @@ export default function DeviceUserManagement() {
       toast.success(`Deletion queued for ${targets.length} device(s).`);
       setDeleteTarget(null);
       setDeleteFromAll(false);
-    } catch (error: any) {
-      toast.error(error.message || "Failed to queue deletion.");
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, "Failed to queue deletion."));
     } finally {
       setBusy(false);
     }
@@ -404,6 +456,10 @@ export default function DeviceUserManagement() {
           <Button type="button" variant="outline" onClick={() => void downloadFullBackup()} disabled={busy || !selectedDevice}>
             {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
             Download Full Backup
+          </Button>
+          <Button type="button" variant="outline" onClick={() => void downloadLastCommandLog()} disabled={busy || !selectedDevice}>
+            {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+            Download Last Log
           </Button>
         </div>
       </div>
