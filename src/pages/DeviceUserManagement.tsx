@@ -33,6 +33,12 @@ interface BackupRow {
   created_at: string;
 }
 
+interface CommandStatus {
+  id: number;
+  status: string;
+  command_type: string;
+}
+
 const EMPTY_USER: DeviceUser = {
   pin: "",
   name: "",
@@ -103,6 +109,7 @@ export default function DeviceUserManagement() {
   const [editForm, setEditForm] = useState<DeviceUser>(EMPTY_USER);
   const [deleteTarget, setDeleteTarget] = useState<DeviceUser | null>(null);
   const [deleteFromAll, setDeleteFromAll] = useState(false);
+  const [activeCommand, setActiveCommand] = useState<CommandStatus | null>(null);
 
   const canManage = userData?.role === "admin";
 
@@ -149,6 +156,30 @@ export default function DeviceUserManagement() {
       .finally(() => setLoading(false));
   }, [selectedDevice, fetchLatestBackups]);
 
+  useEffect(() => {
+    if (!selectedDevice) return;
+
+    const channel = supabase
+      .channel(`device-backups:${selectedDevice}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "device_data_backups",
+          filter: `device_serial=eq.${selectedDevice}`,
+        },
+        () => {
+          void fetchLatestBackups(selectedDevice);
+        },
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [selectedDevice, fetchLatestBackups]);
+
   async function queueCommand(serial: string, command: string, commandType: string) {
     const { data, error } = await supabase
       .from("device_commands")
@@ -169,13 +200,35 @@ export default function DeviceUserManagement() {
     if (!selectedDevice) return;
     setBusy(true);
     try {
-      await queueCommand(selectedDevice, "DATA QUERY USERINFO", "DEVICE_BACKUP_USERINFO");
-      toast.success("User download queued. Refresh after the device acknowledges the command.");
-      setTimeout(() => void fetchLatestBackups(selectedDevice), 5000);
+      const commandId = await queueCommand(selectedDevice, "DATA QUERY USERINFO", "DEVICE_BACKUP_USERINFO");
+      setActiveCommand({ id: commandId, status: "pending", command_type: "DEVICE_BACKUP_USERINFO" });
+      toast.success("User download queued.");
+
+      const deadline = Date.now() + 120000;
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+        const { data, error } = await supabase
+          .from("device_commands")
+          .select("id, status, command_type")
+          .eq("id", commandId)
+          .single();
+        if (error) throw error;
+        setActiveCommand(data as CommandStatus);
+
+        if (data.status === "acknowledged") {
+          await fetchLatestBackups(selectedDevice);
+          toast.success("Device user data downloaded.");
+          break;
+        }
+        if (data.status === "error") {
+          throw new Error("The device returned an error for the user download.");
+        }
+      }
     } catch (error: any) {
       toast.error(error.message || "Failed to queue device download.");
     } finally {
       setBusy(false);
+      setActiveCommand(null);
     }
   }
 
@@ -299,6 +352,12 @@ export default function DeviceUserManagement() {
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white">
+      {activeCommand && (
+        <div className="flex items-center gap-2 border-b border-sky-100 bg-sky-50 px-4 py-2 text-xs text-sky-800">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          Device command #{activeCommand.id} is {activeCommand.status}. Waiting for device data...
+        </div>
+      )}
       <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-base font-semibold text-slate-900">Device User Management</h2>
