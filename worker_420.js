@@ -985,28 +985,6 @@ export default {
             const latestFaceBackup = await getLatestBackupCommand(sn, 'FACE');
             console.log(`Backup command candidates for ${sn}: USERINFO=${latestUserBackup?.id || 'none'}, FINGERTMP=${latestFingerBackup?.id || 'none'}, FACE=${latestFaceBackup?.id || 'none'}`);
 
-            const looksLikeUserInfo = /\b(?:PIN|Pin|pin)=/.test(body);
-            const looksLikeFingerData = /\b(?:FID|Fid|fid)=/.test(body) || /\bTMP=/.test(body);
-            const looksLikeFaceData = /\b(?:FACE|Face|face)=/.test(body);
-            if (latestUserBackup) {
-                await appendCommandDiagnostic(
-                    latestUserBackup.id,
-                    `BACKUP_DETECTION: table=${table || 'none'}, len=${body.length}, userinfo=${looksLikeUserInfo ? 'yes' : 'no'}`
-                );
-            }
-            if (latestUserBackup && looksLikeUserInfo) {
-                await handleRawDeviceBackup(body, sn, latestUserBackup.id, 'USERINFO');
-                return new Response('OK', { status: 200 });
-            }
-            if (latestFingerBackup && looksLikeFingerData) {
-                await handleRawDeviceBackup(body, sn, latestFingerBackup.id, 'FINGERTMP');
-                return new Response('OK', { status: 200 });
-            }
-            if (latestFaceBackup && looksLikeFaceData) {
-                await handleRawDeviceBackup(body, sn, latestFaceBackup.id, 'FACE');
-                return new Response('OK', { status: 200 });
-            }
-
             // Log all incoming cdata table names for debugging
             try {
                 const resCmds = await fetch(`${SUPABASE_URL}/rest/v1/device_commands?device_serial=eq.${encodeURIComponent(sn)}&order=id.desc&limit=1`, {
