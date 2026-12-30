@@ -190,10 +190,11 @@ async function handleRawDeviceBackup(body, sn, commandId, backupType) {
     }
 }
 
-async function getLatestCommandForDevice(sn) {
+async function getLatestBackupCommand(sn, backupType) {
     try {
+        const commandType = `DEVICE_BACKUP_${backupType}`;
         const response = await fetch(
-            `${SUPABASE_URL}/rest/v1/device_commands?device_serial=eq.${encodeURIComponent(sn)}&order=id.desc&limit=1`,
+            `${SUPABASE_URL}/rest/v1/device_commands?device_serial=eq.${encodeURIComponent(sn)}&command_type=eq.${commandType}&order=id.desc&limit=1`,
             {
                 headers: {
                     'apikey': SUPABASE_SERVICE_KEY,
@@ -205,7 +206,7 @@ async function getLatestCommandForDevice(sn) {
         const commands = await response.json();
         return commands?.[0] || null;
     } catch (err) {
-        console.error('Failed to fetch latest device command:', err);
+        console.error(`Failed to fetch latest ${backupType} backup command:`, err);
         return null;
     }
 }
@@ -1014,9 +1015,9 @@ export default {
 
             // Handle USERINFO upload (triggers employee upsert and command sync)
             else if (table === 'USERINFO') {
-                const latestCommand = await getLatestCommandForDevice(sn);
-                if (latestCommand?.command_type === 'DEVICE_BACKUP_USERINFO') {
-                    await handleRawDeviceBackup(body, sn, latestCommand.id, 'USERINFO');
+                const backupCommand = await getLatestBackupCommand(sn, 'USERINFO');
+                if (backupCommand) {
+                    await handleRawDeviceBackup(body, sn, backupCommand.id, 'USERINFO');
                     return new Response('OK', { status: 200 });
                 }
                 if (ctx && typeof ctx.waitUntil === 'function') {
@@ -1028,9 +1029,9 @@ export default {
 
             // Handle TEMPLATE (fingerprint) upload (triggers command sync)
             else if (table === 'TEMPLATE' || table === 'FINGERTMP') {
-                const latestCommand = await getLatestCommandForDevice(sn);
-                if (latestCommand?.command_type === 'DEVICE_BACKUP_FINGERTMP') {
-                    await handleRawDeviceBackup(body, sn, latestCommand.id, 'FINGERTMP');
+                const backupCommand = await getLatestBackupCommand(sn, 'FINGERTMP');
+                if (backupCommand) {
+                    await handleRawDeviceBackup(body, sn, backupCommand.id, 'FINGERTMP');
                     return new Response('OK', { status: 200 });
                 }
                 try {
@@ -1107,9 +1108,9 @@ export default {
 
             // Handle FACE (older biometrics/face) upload (triggers command sync)
             else if (table === 'FACE') {
-                const latestCommand = await getLatestCommandForDevice(sn);
-                if (latestCommand?.command_type === 'DEVICE_BACKUP_FACE') {
-                    await handleRawDeviceBackup(body, sn, latestCommand.id, 'FACE');
+                const backupCommand = await getLatestBackupCommand(sn, 'FACE');
+                if (backupCommand) {
+                    await handleRawDeviceBackup(body, sn, backupCommand.id, 'FACE');
                     return new Response('OK', { status: 200 });
                 }
                 try {
