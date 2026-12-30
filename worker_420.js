@@ -1240,7 +1240,11 @@ export default {
                 if (userLines.length > 0) {
                     const payload = userLines.join('\n');
                     if (latestUserBackup) {
-                        await handleRawDeviceBackup(payload, sn, latestUserBackup.id, 'USERINFO');
+                        const stored = await handleRawDeviceBackup(payload, sn, latestUserBackup.id, 'USERINFO');
+                        await appendCommandDiagnostic(
+                            latestUserBackup.id,
+                            `OPERLOG_USERINFO_BACKUP: command=${latestUserBackup.id}, lines=${userLines.length}, stored=${stored ? 'yes' : 'no'}`
+                        );
                     } else {
                         await handleUserInfoUpload(payload, sn);
                     }
@@ -1273,4 +1277,3 @@ export default {
         return new Response('Not Found', { status: 404 });
     }
 };
-//redeployment
