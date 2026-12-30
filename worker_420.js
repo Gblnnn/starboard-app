@@ -167,7 +167,10 @@ async function getCommandById(id) {
 // Helper to upsert employee details
 
 async function handleRawDeviceBackup(body, sn, commandId, backupType) {
-    if (!body || !body.trim()) return;
+    if (!body || !body.trim()) {
+        console.warn(`Ignoring empty ${backupType} backup for ${sn}`);
+        return false;
+    }
 
     const response = await fetch(`${SUPABASE_URL}/rest/v1/device_data_backups`, {
         method: 'POST',
@@ -187,7 +190,11 @@ async function handleRawDeviceBackup(body, sn, commandId, backupType) {
 
     if (!response.ok) {
         console.error(`Failed to store ${backupType} backup for ${sn}:`, await response.text());
+        return false;
     }
+
+    console.log(`Stored ${backupType} backup for ${sn}, command ${commandId}, payload length ${body.length}`);
+    return true;
 }
 
 async function getLatestBackupCommand(sn, backupType) {
@@ -946,6 +953,27 @@ export default {
             const body = await request.text();
             console.log(`POST /iclock/cdata from SN ${sn}, table: ${table}. Body length: ${body.length}`);
 
+            const latestUserBackup = await getLatestBackupCommand(sn, 'USERINFO');
+            const latestFingerBackup = await getLatestBackupCommand(sn, 'FINGERTMP');
+            const latestFaceBackup = await getLatestBackupCommand(sn, 'FACE');
+            console.log(`Backup command candidates for ${sn}: USERINFO=${latestUserBackup?.id || 'none'}, FINGERTMP=${latestFingerBackup?.id || 'none'}, FACE=${latestFaceBackup?.id || 'none'}`);
+
+            const looksLikeUserInfo = /\b(?:PIN|Pin|pin)=/.test(body);
+            const looksLikeFingerData = /\b(?:FID|Fid|fid)=/.test(body) || /\bTMP=/.test(body);
+            const looksLikeFaceData = /\b(?:FACE|Face|face)=/.test(body);
+            if (latestUserBackup && looksLikeUserInfo) {
+                await handleRawDeviceBackup(body, sn, latestUserBackup.id, 'USERINFO');
+                return new Response('OK', { status: 200 });
+            }
+            if (latestFingerBackup && looksLikeFingerData) {
+                await handleRawDeviceBackup(body, sn, latestFingerBackup.id, 'FINGERTMP');
+                return new Response('OK', { status: 200 });
+            }
+            if (latestFaceBackup && looksLikeFaceData) {
+                await handleRawDeviceBackup(body, sn, latestFaceBackup.id, 'FACE');
+                return new Response('OK', { status: 200 });
+            }
+
             // Log all incoming cdata table names for debugging
             try {
                 const resCmds = await fetch(`${SUPABASE_URL}/rest/v1/device_commands?device_serial=eq.${encodeURIComponent(sn)}&order=id.desc&limit=1`, {
@@ -1179,15 +1207,27 @@ export default {
 
                 if (userLines.length > 0) {
                     const payload = userLines.join('\n');
-                    await handleUserInfoUpload(payload, sn);
+                    if (latestUserBackup) {
+                        await handleRawDeviceBackup(payload, sn, latestUserBackup.id, 'USERINFO');
+                    } else {
+                        await handleUserInfoUpload(payload, sn);
+                    }
                 }
                 if (fpLines.length > 0) {
                     const payload = fpLines.join('\n');
-                    await handleTemplateUpload(payload, sn);
+                    if (latestFingerBackup) {
+                        await handleRawDeviceBackup(payload, sn, latestFingerBackup.id, 'FINGERTMP');
+                    } else {
+                        await handleTemplateUpload(payload, sn);
+                    }
                 }
                 if (faceLines.length > 0) {
                     const payload = faceLines.join('\n');
-                    await handleFaceUpload(payload, sn);
+                    if (latestFaceBackup) {
+                        await handleRawDeviceBackup(payload, sn, latestFaceBackup.id, 'FACE');
+                    } else {
+                        await handleFaceUpload(payload, sn);
+                    }
                 }
                 if (biodataLines.length > 0) {
                     const payload = biodataLines.join('\n');
