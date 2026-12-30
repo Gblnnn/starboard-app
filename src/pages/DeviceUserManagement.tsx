@@ -216,9 +216,24 @@ export default function DeviceUserManagement() {
         setActiveCommand(data as CommandStatus);
 
         if (data.status === "acknowledged") {
-          await fetchLatestBackups(selectedDevice);
-          toast.success("Device user data downloaded.");
-          break;
+          const backupDeadline = Date.now() + 60000;
+          while (Date.now() < backupDeadline) {
+            const { data: backup, error: backupError } = await supabase
+              .from("device_data_backups")
+              .select("id")
+              .eq("command_id", commandId)
+              .maybeSingle();
+            if (backupError) throw backupError;
+            if (backup) {
+              await fetchLatestBackups(selectedDevice);
+              toast.success("Device user data downloaded.");
+              setBusy(false);
+              setActiveCommand(null);
+              return;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 3000));
+          }
+          throw new Error("The command was acknowledged, but no USERINFO data was received.");
         }
         if (data.status === "error") {
           throw new Error("The device returned an error for the user download.");
@@ -257,14 +272,21 @@ export default function DeviceUserManagement() {
           break;
         }
       }
-      if (!completed) throw new Error("The device did not return all backup data within two minutes.");
+      if (!completed) throw new Error("The device did not acknowledge all backup commands within two minutes.");
 
-      const { data: rows, error: backupError } = await supabase
-        .from("device_data_backups")
-        .select("id, command_id, device_serial, backup_type, payload, created_at")
-        .in("command_id", commandIds);
-      if (backupError) throw backupError;
-      if (!rows || rows.length !== commandIds.length) {
+      const rowsDeadline = Date.now() + 60000;
+      let rows: any[] = [];
+      while (Date.now() < rowsDeadline) {
+        const { data: backupRows, error: backupError } = await supabase
+          .from("device_data_backups")
+          .select("id, command_id, device_serial, backup_type, payload, created_at")
+          .in("command_id", commandIds);
+        if (backupError) throw backupError;
+        rows = backupRows || [];
+        if (rows.length === commandIds.length) break;
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+      }
+      if (rows.length !== commandIds.length) {
         throw new Error("Not all device backup sections were received. Please retry.");
       }
 
