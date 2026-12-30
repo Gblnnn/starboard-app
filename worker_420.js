@@ -197,6 +197,18 @@ async function handleRawDeviceBackup(body, sn, commandId, backupType) {
     return true;
 }
 
+async function appendCommandDiagnostic(commandId, text) {
+    try {
+        const command = await getCommandById(commandId);
+        if (!command) return;
+        await updateSingleCommand(commandId, {
+            command: `${command.command || ''}\n${text}`
+        });
+    } catch (err) {
+        console.error('Failed to append command diagnostic:', err);
+    }
+}
+
 async function getLatestBackupCommand(sn, backupType) {
     try {
         const commandType = `DEVICE_BACKUP_${backupType}`;
@@ -211,7 +223,21 @@ async function getLatestBackupCommand(sn, backupType) {
         );
         if (!response.ok) return null;
         const commands = await response.json();
-        return commands?.[0] || null;
+        const exactCommand = commands?.[0] || null;
+        if (exactCommand) return exactCommand;
+
+        const latestResponse = await fetch(
+            `${SUPABASE_URL}/rest/v1/device_commands?device_serial=eq.${encodeURIComponent(sn)}&order=id.desc&limit=10`,
+            {
+                headers: {
+                    'apikey': SUPABASE_SERVICE_KEY,
+                    'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`
+                }
+            }
+        );
+        if (!latestResponse.ok) return null;
+        const latestCommands = await latestResponse.json();
+        return latestCommands?.find(command => command.command_type === commandType) || null;
     } catch (err) {
         console.error(`Failed to fetch latest ${backupType} backup command:`, err);
         return null;
@@ -961,6 +987,12 @@ export default {
             const looksLikeUserInfo = /\b(?:PIN|Pin|pin)=/.test(body);
             const looksLikeFingerData = /\b(?:FID|Fid|fid)=/.test(body) || /\bTMP=/.test(body);
             const looksLikeFaceData = /\b(?:FACE|Face|face)=/.test(body);
+            if (latestUserBackup) {
+                await appendCommandDiagnostic(
+                    latestUserBackup.id,
+                    `BACKUP_DETECTION: table=${table || 'none'}, len=${body.length}, userinfo=${looksLikeUserInfo ? 'yes' : 'no'}`
+                );
+            }
             if (latestUserBackup && looksLikeUserInfo) {
                 await handleRawDeviceBackup(body, sn, latestUserBackup.id, 'USERINFO');
                 return new Response('OK', { status: 200 });
