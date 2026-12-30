@@ -1,5 +1,6 @@
 const SUPABASE_URL = 'https://layonfapjyiupkjdswbj.supabase.co/';
-const SUPABASE_SERVICE_KEY = 'sb_secret_79rVcwFLYzk18UrQXJwjig_HLSuhhYY';
+//const SUPABASE_SERVICE_KEY = 'sb_secret_79rVcwFLYzk18UrQXJwjig_HLSuhhYY';
+const SUPABASE_SERVICE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxheW9uZmFwanlpdXBramRzd2JqIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc4MDkxNjczOCwiZXhwIjoyMDk2NDkyNzM4fQ.nAb3RxHIR-NiGkhLD2EF2e1VVyEATaftw8BOEI1UWOU';
 
 // Cache for last seen updates to throttle requests (at most once every 60 seconds)
 const lastSeenCache = new Map();
