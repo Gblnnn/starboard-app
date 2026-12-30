@@ -140,23 +140,6 @@ async function updateSingleCommand(id, updates) {
 }
 
 // Helper to retrieve other device serial numbers
-async function getOtherDevices(sn) {
-    try {
-        const res = await fetch(`${SUPABASE_URL}/rest/v1/devices?serial_no=neq.${encodeURIComponent(sn)}&select=serial_no`, {
-            headers: {
-                'apikey': SUPABASE_SERVICE_KEY,
-                'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`
-            }
-        });
-        if (res.ok) {
-            const devices = await res.json();
-            return devices.map(d => d.serial_no);
-        }
-    } catch (err) {
-        console.error('Error fetching other devices:', err);
-    }
-    return [];
-}
 
 // Helper to retrieve command by ID
 async function getCommandById(id) {
@@ -178,100 +161,37 @@ async function getCommandById(id) {
 }
 
 // Helper to insert commands
-async function insertDeviceCommands(commands) {
-    if (!commands || commands.length === 0) return;
-    try {
-        const res = await fetch(`${SUPABASE_URL}/rest/v1/device_commands`, {
-            method: 'POST',
-            headers: {
-                'apikey': SUPABASE_SERVICE_KEY,
-                'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
-                'Content-Type': 'application/json',
-                'Prefer': 'return=minimal'
-            },
-            body: JSON.stringify(commands)
-        });
-        if (!res.ok) {
-            console.error('Failed to insert commands:', await res.text());
-        }
-    } catch (err) {
-        console.error('Error inserting commands:', err);
-    }
-}
 
 // Helper to search employee ID by device user ID
-async function findEmployeeId(pin) {
-    try {
-        const res = await fetch(`${SUPABASE_URL}/rest/v1/employees?device_user_id=eq.${encodeURIComponent(pin)}&select=id`, {
-            headers: {
-                'apikey': SUPABASE_SERVICE_KEY,
-                'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`
-            }
-        });
-        if (res.ok) {
-            const emps = await res.json();
-            if (emps && emps.length > 0) return emps[0].id;
-        }
-    } catch (err) {
-        console.error('Error finding employee id:', err);
-    }
-    return null;
-}
 
 // Helper to upsert employee details
-async function upsertEmployee(pin, name) {
-    try {
-        const getRes = await fetch(`${SUPABASE_URL}/rest/v1/employees?device_user_id=eq.${encodeURIComponent(pin)}&select=id,name`, {
-            headers: {
-                'apikey': SUPABASE_SERVICE_KEY,
-                'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`
-            }
-        });
-        if (getRes.ok) {
-            const emps = await getRes.json();
-            if (emps && emps.length > 0) {
-                const emp = emps[0];
-                if (emp.name !== name) {
-                    await fetch(`${SUPABASE_URL}/rest/v1/employees?id=eq.${emp.id}`, {
-                        method: 'PATCH',
-                        headers: {
-                            'apikey': SUPABASE_SERVICE_KEY,
-                            'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
-                            'Content-Type': 'application/json'
-                        },
-                        body: JSON.stringify({ name })
-                    });
-                }
-                return emp.id;
-            } else {
-                const insertRes = await fetch(`${SUPABASE_URL}/rest/v1/employees`, {
-                    method: 'POST',
-                    headers: {
-                        'apikey': SUPABASE_SERVICE_KEY,
-                        'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
-                        'Content-Type': 'application/json',
-                        'Prefer': 'return=representation'
-                    },
-                    body: JSON.stringify({
-                        device_user_id: pin,
-                        name: name,
-                        emp_type: 'staff'
-                    })
-                });
-                if (insertRes.ok) {
-                    const data = await insertRes.json();
-                    if (data && data.length > 0) return data[0].id;
-                }
-            }
-        }
-    } catch (err) {
-        console.error('Error upserting employee:', err);
+
+async function handleRawDeviceBackup(body, sn, commandId, backupType) {
+    if (!body || !body.trim()) return;
+
+    const response = await fetch(`${SUPABASE_URL}/rest/v1/device_data_backups`, {
+        method: 'POST',
+        headers: {
+            'apikey': SUPABASE_SERVICE_KEY,
+            'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
+            'Content-Type': 'application/json',
+            'Prefer': 'resolution=merge-duplicates,return=minimal'
+        },
+        body: JSON.stringify({
+            command_id: commandId,
+            device_serial: sn,
+            backup_type: backupType,
+            payload: body
+        })
+    });
+
+    if (!response.ok) {
+        console.error(`Failed to store ${backupType} backup for ${sn}:`, await response.text());
     }
-    return null;
 }
 
 // Async logic to process and propagate USERINFO to other devices
-async function handleUserInfoUpload(body, sn) {
+async function handleUserInfoUpload(body) {
     const lines = body.split('\n').filter(l => l.trim());
     if (lines.length === 0) return;
 
@@ -284,6 +204,7 @@ async function handleUserInfoUpload(body, sn) {
         if (pin && name) {
             pinToNameMap.push({ pin, name, params });
         }
+
     }
 
     if (pinToNameMap.length === 0) return;
@@ -316,7 +237,7 @@ async function handleUserInfoUpload(body, sn) {
     }
 
     // 3. Process each employee
-    for (const { pin, name, params } of pinToNameMap) {
+    for (const { pin, name } of pinToNameMap) {
         let employeeDbId = null;
         const existing = employeesMap.get(pin);
 
@@ -375,23 +296,6 @@ async function handleUserInfoUpload(body, sn) {
 }
 
 // Helper to get employee's existing biometrics JSON data
-async function getEmployeeBiometrics(id) {
-    try {
-        const res = await fetch(`${SUPABASE_URL}/rest/v1/employees?id=eq.${id}&select=fingerprint_templates,face_templates`, {
-            headers: {
-                'apikey': SUPABASE_SERVICE_KEY,
-                'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`
-            }
-        });
-        if (res.ok) {
-            const data = await res.json();
-            if (data && data.length > 0) return data[0];
-        }
-    } catch (err) {
-        console.error('Error fetching employee biometrics:', err);
-    }
-    return null;
-}
 
 // Helper to patch employee's biometrics JSON data
 async function updateEmployeeBiometrics(id, updates, sn) {
@@ -544,7 +448,7 @@ async function handleTemplateUpload(body, sn) {
     const updatedEmployees = new Map(); // employeeDbId -> new fingerprint_templates
 
     // 3. Process each line using cached employees
-    for (const { pin, tmp, fid, size, valid, params } of pinToLineMap) {
+    for (const { pin, tmp, fid, size, valid } of pinToLineMap) {
         const empData = employeesMap.get(pin);
         if (!empData) {
             await logToCommand(sn, `Employee PIN ${pin} NOT found in database mapping!`);
@@ -804,7 +708,7 @@ async function handleFaceUpload(body, sn) {
     const updatedEmployees = new Map(); // employeeDbId -> new face_templates
 
     // 3. Process each line using cached employees
-    for (const { pin, tmp, fid, size, valid, params } of pinToLineMap) {
+    for (const { pin, tmp, fid, size, valid } of pinToLineMap) {
         const empData = employeesMap.get(pin);
         if (!empData) {
             console.log(`Employee not found for PIN/Pin: ${pin} in database.`);
@@ -845,7 +749,7 @@ async function handleFaceUpload(body, sn) {
 }
 
 export default {
-    async fetch(request, env, ctx) {
+    async fetch(request, ctx) {
         const url = new URL(request.url);
         const path = url.pathname.toLowerCase();
 
@@ -933,9 +837,27 @@ export default {
                                 console.log(`Command ${id} is of type ${cmdType}. Parsing ${lines.length - 1} data lines.`);
                                 if (cmdType === 'QUERY_USERINFO') {
                                     if (ctx && typeof ctx.waitUntil === 'function') {
-                                        ctx.waitUntil(handleUserInfoUpload(dataLines, sn));
+                                        ctx.waitUntil(handleUserInfoUpload(dataLines));
                                     } else {
-                                        await handleUserInfoUpload(dataLines, sn);
+                                        await handleUserInfoUpload(dataLines);
+                                    }
+                                } else if (cmdType === 'DEVICE_BACKUP_USERINFO') {
+                                    if (ctx && typeof ctx.waitUntil === 'function') {
+                                        ctx.waitUntil(handleRawDeviceBackup(dataLines, sn, id, 'USERINFO'));
+                                    } else {
+                                        await handleRawDeviceBackup(dataLines, sn, id, 'USERINFO');
+                                    }
+                                } else if (cmdType === 'DEVICE_BACKUP_FINGERTMP') {
+                                    if (ctx && typeof ctx.waitUntil === 'function') {
+                                        ctx.waitUntil(handleRawDeviceBackup(dataLines, sn, id, 'FINGERTMP'));
+                                    } else {
+                                        await handleRawDeviceBackup(dataLines, sn, id, 'FINGERTMP');
+                                    }
+                                } else if (cmdType === 'DEVICE_BACKUP_FACE') {
+                                    if (ctx && typeof ctx.waitUntil === 'function') {
+                                        ctx.waitUntil(handleRawDeviceBackup(dataLines, sn, id, 'FACE'));
+                                    } else {
+                                        await handleRawDeviceBackup(dataLines, sn, id, 'FACE');
                                     }
                                 } else if (cmdType === 'QUERY_FINGERTMP') {
                                     if (ctx && typeof ctx.waitUntil === 'function') {
