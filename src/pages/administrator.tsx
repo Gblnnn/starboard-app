@@ -16,12 +16,14 @@ import CompanyMaster from "./company-master";
 import HolidayMaster from "./holiday-master";
 import EmailConfiguration from "./email-config";
 import DeviceUserManagement from "./DeviceUserManagement";
+import Terminal from "./Terminal";
 
 const masters = [
   { id: "employees", label: "Employees", component: EmployeeManage },
   { id: "projects", label: "Projects", component: ProjectsMaster },
   { id: "devices", label: "Punching Devices", component: DevicesMaster },
   { id: "device-users", label: "Device Users", component: DeviceUserManagement },
+  { id: "terminal", label: "Device Terminal", component: Terminal },
   { id: "break-timing", label: "Break Timing", component: ProjectTimingBreak },
   { id: "holidays", label: "Holidays", component: HolidayMaster },
   { id: "vehicles", label: "Vehicles", component: VehicleLogBook },
