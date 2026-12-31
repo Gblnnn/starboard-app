@@ -2,7 +2,7 @@ import { useAuth } from "@/components/AuthProvider";
 import Back from "@/components/back";
 import { supabase } from "@/lib/supabase";
 import { motion } from "framer-motion";
-import { Check, Loader2, Mail, Save } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, Loader2, Mail, Save, Send } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import AccessDenied from "./petty-cash-management/AccessDenied";
@@ -55,6 +55,15 @@ export default function EmailConfiguration({ embedMode = false }: { embedMode?: 
   const [passwordConfigured, setPasswordConfigured] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [testRecipient, setTestRecipient] = useState("");
+  const [testSubject, setTestSubject] = useState("Starboard email configuration test");
+  const [testMessage, setTestMessage] = useState(
+    "This is a test email sent from the Starboard email configuration page.",
+  );
+  const [testing, setTesting] = useState(false);
+  const [testStatus, setTestStatus] = useState<
+    { state: "idle" | "success" | "error"; message: string }
+  >({ state: "idle", message: "Not tested" });
 
   useEffect(() => {
     if (!isAdmin) {
@@ -161,6 +170,7 @@ export default function EmailConfiguration({ embedMode = false }: { embedMode?: 
       if (error) throw error;
       setSmtpPassword("");
       setPasswordConfigured(true);
+      setTestStatus({ state: "idle", message: "Configuration saved - test email not run" });
       toast.success("Email configuration saved");
     } catch (error: unknown) {
       const message =
@@ -173,6 +183,53 @@ export default function EmailConfiguration({ embedMode = false }: { embedMode?: 
       toast.error(message);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const sendTestEmail = async () => {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(testRecipient.trim())) {
+      toast.error("Enter a valid test recipient email address");
+      return;
+    }
+
+    setTesting(true);
+    setTestStatus({ state: "idle", message: "Sending test email..." });
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !sessionData.session) throw new Error("Sign in again before testing email.");
+
+      const response = await fetch("/.netlify/functions/send-email", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${sessionData.session.access_token}`,
+        },
+        body: JSON.stringify({
+          testEmail: {
+            recipient: testRecipient.trim(),
+            subject: testSubject.trim(),
+            message: testMessage.trim(),
+          },
+        }),
+      });
+      const result = await response.json() as { sent?: number; error?: string };
+      if (!response.ok) throw new Error(result.error || "Test email could not be sent.");
+      if (!result.sent) throw new Error("The test email was not sent.");
+
+      setTestStatus({ state: "success", message: `Test email sent successfully to ${testRecipient.trim()}` });
+      toast.success("Test email sent");
+    } catch (error: unknown) {
+      const message =
+        typeof error === "object" &&
+        error !== null &&
+        "message" in error &&
+        typeof error.message === "string"
+          ? error.message
+          : "Test email failed";
+      setTestStatus({ state: "error", message });
+      toast.error(message);
+    } finally {
+      setTesting(false);
     }
   };
 
@@ -391,6 +448,116 @@ export default function EmailConfiguration({ embedMode = false }: { embedMode?: 
               <Check width="0.85rem" />
               Gmail app passwords are encrypted in Supabase Vault.
             </p>
+
+            <div
+              style={{
+                marginTop: "1.25rem",
+                paddingTop: "1.25rem",
+                borderTop: "1px solid rgba(100,100,100,0.18)",
+              }}
+            >
+              <h3 style={{ fontSize: "0.92rem", fontWeight: 700, marginBottom: "0.35rem" }}>
+                Test email
+              </h3>
+              <p style={{ fontSize: "0.72rem", opacity: 0.68, lineHeight: 1.5, marginBottom: "0.8rem" }}>
+                Save the configuration first, then send a test message using the Gmail SMTP settings.
+              </p>
+
+              <div style={{ marginBottom: "0.75rem" }}>
+                <label htmlFor="test-recipient" style={LABEL_STYLE}>Recipient email *</label>
+                <input
+                  id="test-recipient"
+                  type="email"
+                  value={testRecipient}
+                  onChange={(event) => setTestRecipient(event.target.value)}
+                  placeholder="recipient@example.com"
+                  style={INPUT_STYLE}
+                />
+              </div>
+
+              <div style={{ marginBottom: "0.75rem" }}>
+                <label htmlFor="test-subject" style={LABEL_STYLE}>Subject</label>
+                <input
+                  id="test-subject"
+                  value={testSubject}
+                  onChange={(event) => setTestSubject(event.target.value)}
+                  style={INPUT_STYLE}
+                />
+              </div>
+
+              <div style={{ marginBottom: "0.75rem" }}>
+                <label htmlFor="test-message" style={LABEL_STYLE}>Message</label>
+                <textarea
+                  id="test-message"
+                  rows={4}
+                  value={testMessage}
+                  onChange={(event) => setTestMessage(event.target.value)}
+                  style={{ ...INPUT_STYLE, resize: "vertical" }}
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void sendTestEmail()}
+                disabled={testing || saving}
+                style={{
+                  width: "100%",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "0.45rem",
+                  padding: "0.75rem",
+                  borderRadius: "0.65rem",
+                  border: "1px solid #1e3a5f",
+                  background: "transparent",
+                  color: "#1e3a5f",
+                  fontWeight: 600,
+                  cursor: testing ? "not-allowed" : "pointer",
+                  opacity: testing ? 0.7 : 1,
+                }}
+              >
+                {testing ? <Loader2 width="1rem" className="animate-spin" /> : <Send width="1rem" />}
+                {testing ? "Sending test..." : "Send test email"}
+              </button>
+
+              <div
+                role="status"
+                style={{
+                  display: "flex",
+                  alignItems: "flex-start",
+                  gap: "0.45rem",
+                  marginTop: "0.75rem",
+                  padding: "0.65rem",
+                  borderRadius: "0.55rem",
+                  background:
+                    testStatus.state === "success"
+                      ? "rgba(34,197,94,0.1)"
+                      : testStatus.state === "error"
+                        ? "rgba(239,68,68,0.1)"
+                        : "rgba(100,100,100,0.08)",
+                  color:
+                    testStatus.state === "success"
+                      ? "#15803d"
+                      : testStatus.state === "error"
+                        ? "#b91c1c"
+                        : "inherit",
+                  fontSize: "0.72rem",
+                  lineHeight: 1.45,
+                }}
+              >
+                {testStatus.state === "success" ? (
+                  <CheckCircle2 width="1rem" style={{ flexShrink: 0 }} />
+                ) : testStatus.state === "error" ? (
+                  <AlertCircle width="1rem" style={{ flexShrink: 0 }} />
+                ) : (
+                  <Mail width="1rem" style={{ flexShrink: 0 }} />
+                )}
+                <span>
+                  <strong>Email status: </strong>
+                  {testStatus.message}
+                </span>
+              </div>
+            </div>
           </div>
         )}
       </div>
