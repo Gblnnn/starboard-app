@@ -195,34 +195,19 @@ export default function EmailConfiguration({ embedMode = false }: { embedMode?: 
     setTesting(true);
     setTestStatus({ state: "idle", message: "Sending test email..." });
     try {
-      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError || !sessionData.session) throw new Error("Sign in again before testing email.");
-
-      const response = await fetch("/.netlify/functions/send-email", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${sessionData.session.access_token}`,
-        },
-        body: JSON.stringify({
+      const { data, error } = await supabase.functions.invoke("send-email", {
+        body: {
           testEmail: {
             recipient: testRecipient.trim(),
             subject: testSubject.trim(),
             message: testMessage.trim(),
           },
-        }),
+        },
       });
-      const responseText = await response.text();
-      let result: { sent?: number; error?: string } = {};
-      try {
-        result = JSON.parse(responseText) as { sent?: number; error?: string };
-      } catch {
-        throw new Error(
-          `Email function returned HTTP ${response.status} (${response.statusText || "request failed"}) instead of JSON. Confirm the send-email Netlify function is deployed.`,
-        );
-      }
-      if (!response.ok) throw new Error(result.error || "Test email could not be sent.");
-      if (!result.sent) throw new Error("The test email was not sent.");
+      if (error) throw new Error(error.message || "Test email could not be sent.");
+      const result = data as { sent?: number; error?: string } | null;
+      if (result?.error) throw new Error(result.error);
+      if (!result?.sent) throw new Error("The test email was not sent.");
 
       setTestStatus({ state: "success", message: `Test email sent successfully to ${testRecipient.trim()}` });
       toast.success("Test email sent");
