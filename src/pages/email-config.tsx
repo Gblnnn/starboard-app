@@ -38,6 +38,25 @@ interface EmailConfiguration {
   active: boolean;
 }
 
+async function getEmailFunctionError(error: unknown): Promise<string> {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "context" in error &&
+    error.context instanceof Response
+  ) {
+    try {
+      const body = await error.context.text();
+      const parsed = JSON.parse(body) as { error?: string; message?: string };
+      return parsed.error || parsed.message || body || `HTTP ${error.context.status}`;
+    } catch {
+      return `HTTP ${error.context.status}`;
+    }
+  }
+
+  return error instanceof Error ? error.message : "Test email could not be sent.";
+}
+
 const EMPTY_CONFIGURATION: EmailConfiguration = {
   sender_email: "",
   sender_name: "",
@@ -204,7 +223,7 @@ export default function EmailConfiguration({ embedMode = false }: { embedMode?: 
           },
         },
       });
-      if (error) throw new Error(error.message || "Test email could not be sent.");
+      if (error) throw new Error(await getEmailFunctionError(error));
       const result = data as { sent?: number; error?: string } | null;
       if (result?.error) throw new Error(result.error);
       if (!result?.sent) throw new Error("The test email was not sent.");
