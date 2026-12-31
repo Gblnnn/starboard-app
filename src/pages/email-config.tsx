@@ -212,7 +212,15 @@ export default function EmailConfiguration({ embedMode = false }: { embedMode?: 
           },
         }),
       });
-      const result = await response.json() as { sent?: number; error?: string };
+      const responseText = await response.text();
+      let result: { sent?: number; error?: string } = {};
+      try {
+        result = JSON.parse(responseText) as { sent?: number; error?: string };
+      } catch {
+        throw new Error(
+          `Email function returned HTTP ${response.status} (${response.statusText || "request failed"}) instead of JSON. Confirm the send-email Netlify function is deployed.`,
+        );
+      }
       if (!response.ok) throw new Error(result.error || "Test email could not be sent.");
       if (!result.sent) throw new Error("The test email was not sent.");
 
