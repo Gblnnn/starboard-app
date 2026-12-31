@@ -23,7 +23,15 @@ export async function sendPettyCashEmailNotices(
     },
     body: JSON.stringify({ notices }),
   });
-  const result = await response.json() as { failed?: number; error?: string };
+  const responseText = await response.text();
+  let result: { failed?: number; error?: string } = {};
+  try {
+    result = JSON.parse(responseText) as { failed?: number; error?: string };
+  } catch {
+    throw new Error(
+      `Email function returned HTTP ${response.status} (${response.statusText || "request failed"}) instead of JSON.`,
+    );
+  }
   if (!response.ok) throw new Error(result.error || "Failed to send email notifications.");
   return result.failed || 0;
 }
